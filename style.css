@@ -1,0 +1,54 @@
+window {
+    font-size: 15px;
+    font-family: "Fira Code Nerd Font Mono", monospace;
+    font-weight: bold;
+}
+
+.box-left {
+    margin-top: 0.0em;
+    margin-bottom: 0.0em;
+    margin-left: 0.0em;
+}
+.power-btn,
+.workspace-add-btn,
+.workspace-btn {
+    min-width: 0;
+    min-height: 0;
+    padding: 0em 0.4em;  /* 0.5em = half the font size worth of padding */
+    margin: 0em 0.0em;
+}
+
+.workspace-active,
+.workspace-active:hover,
+.workspace-active > *,
+.workspace-active:hover > * {
+    background-color: #fff;  /* your accent color */
+    background-image: none;     /* removes the theme's gradient */
+    color: #1e1e2e;
+    border-color: #fff;
+}
+
+.workspace-add-btn {
+    margin-top: 0.3em;
+    margin-bottom: 0.0em;
+    padding: 0 0.3em;
+}
+
+/* scale up slightly on hover */
+.workspace-add-btn:hover {
+    opacity: 1.0;
+}
+
+/* make it even more subtle normally - no border */
+.workspace-add-btn,
+.workspace-add-btn > * {
+    background-image: none;
+    background-color: transparent;
+    opacity: 0.1;
+    transition: opacity 150ms ease;
+}
+
+.workspace-add-btn:hover,
+.workspace-add-btn:hover > * {
+    opacity: 1.0;
+}

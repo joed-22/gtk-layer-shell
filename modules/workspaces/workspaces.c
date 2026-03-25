@@ -1,0 +1,329 @@
+#include "workspaces.h"
+#include "glib.h"
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <stdio.h>
+
+#define XDG_RUNTIME_DIR_ENV "XDG_RUNTIME_DIR"
+#define HYPRLAND_INSTANCE_SIGNATURE_ENV "HYPRLAND_INSTANCE_SIGNATURE"
+#define HYPR_REQ_SOCKET_NAME ".socket.sock"
+#define HYPR_EV_SOCKET_NAME ".socket2.sock"
+
+GtkWidget *workspace_buttons[NUM_WORKSPACES]; 
+int active_workspace = 1; //Can probably init safer than assuming 1...
+
+static int hypr_connect(char* socket_name) {
+  int hypr_sock = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (hypr_sock < 0) {
+    perror("socket error");
+    return -1;
+  }
+
+  char* xdg = getenv(XDG_RUNTIME_DIR_ENV);
+  char* his = getenv(HYPRLAND_INSTANCE_SIGNATURE_ENV);
+  if (!xdg || !his) {
+    fprintf(stderr, "Missing required environment variables\n");
+    close(hypr_sock);
+    return -1;
+  }
+
+  char hypr_socket_path[256]; 
+ snprintf(hypr_socket_path, sizeof(hypr_socket_path), "%s/hypr/%s/%s", xdg, his, socket_name);
+
+  printf("Connecting to %s\n", hypr_socket_path);
+
+  struct sockaddr_un server_addr;
+  memset(&server_addr, 0, sizeof(struct sockaddr_un));
+  server_addr.sun_family = AF_UNIX;
+  strncpy(server_addr.sun_path, hypr_socket_path, sizeof(server_addr.sun_path) - 1);
+
+  if (connect(hypr_sock, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
+    perror("connect");
+    close(hypr_sock);
+    return -1;
+  }
+
+  return hypr_sock;
+}
+
+void change_workspace(GtkButton* self, gpointer user_data) {
+  int ws_num = GPOINTER_TO_INT(user_data);
+  printf("Workspace %d clicked\n", ws_num);
+
+  int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
+  if (hypr_sock == -1) {
+    return;
+  }
+
+  char cmd[256];
+  snprintf(cmd, sizeof(cmd), "dispatch workspace %d", ws_num);
+  write(hypr_sock, cmd, strlen(cmd));
+
+  char response[4096];
+  int n = read(hypr_sock, response, sizeof(response) - 1);
+  if (n > 0) {
+    response[n] = '\0';
+    g_print("Response: %s\n", response);
+  }
+
+  close(hypr_sock); 
+}
+
+void add_workspace(GtkButton* self, gpointer user_data) {
+  int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
+  if (hypr_sock == -1) {
+    return;
+  }
+
+  char cmd[256];
+  snprintf(cmd, sizeof(cmd), "workspaces");
+  write(hypr_sock, cmd, strlen(cmd));
+
+  char response[4096];
+  int n = read(hypr_sock, response, sizeof(response) - 1);
+  if (n > 0) {
+    response[n] = '\0';
+    g_print("Response: %s\n", response);
+  }
+
+  close(hypr_sock); 
+
+  int new_ws = -1;
+  // Loop through workspace nums, find lowest number that does not already exists
+  for (int i = 1; i <= NUM_WORKSPACES; i++) {
+    char search[16];
+    snprintf(search, sizeof(search), "workspace ID %d", i); // This may work weird with workpace ID 1 and workspace ID 10... but 1 should always exists anyway...
+    if (!strstr(response, search)) {
+      g_print("found empty workspace: %d", i);
+      new_ws = i;
+      break;
+    }
+  }
+
+  hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
+  if (hypr_sock == -1) {
+    return;
+  }
+
+  //Once we find workspace, switch to it
+  snprintf(cmd, sizeof(cmd), "dispatch workspace %d", new_ws);
+  g_print("sending cmd %s", cmd);
+  write(hypr_sock, cmd, strlen(cmd));
+
+  g_print("waiting on resp cmd %s", cmd);
+  n = read(hypr_sock, response, sizeof(response) - 1);
+  if (n > 0) {
+    response[n] = '\0';
+    g_print("Response: %s\n", response);
+  } else {
+    g_print("empty");
+  }
+
+}
+
+
+static gboolean ui_hide_workspace(gpointer user_data) {
+  int ws_num = GPOINTER_TO_INT(user_data);
+
+  gtk_widget_set_visible(workspace_buttons[ws_num], FALSE);
+
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean ui_show_workspace(gpointer user_data) {
+  int ws_num = GPOINTER_TO_INT(user_data);
+
+  gtk_widget_set_visible(workspace_buttons[ws_num], TRUE);
+
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean ui_update_active_workspace(gpointer user_data) {
+  int ws_num = GPOINTER_TO_INT(user_data);
+
+  if (ws_num == active_workspace){
+    return G_SOURCE_REMOVE;
+  }
+
+  g_print("\nUpdating workspace as inactive --- --- %d\n", active_workspace);
+  gtk_widget_remove_css_class(workspace_buttons[active_workspace], "text-button");
+  gtk_widget_remove_css_class(workspace_buttons[active_workspace], "workspace-active");
+  gtk_widget_remove_css_class(workspace_buttons[active_workspace], "keyboard-activating");
+  active_workspace = ws_num;
+  g_print("\nUpdating workspace as active --- --- %d\n", ws_num);
+  gtk_widget_add_css_class(workspace_buttons[active_workspace], "text-button");
+  gtk_widget_add_css_class(workspace_buttons[active_workspace], "workspace-active");
+  gtk_widget_add_css_class(workspace_buttons[active_workspace], "keyboard-activating");
+
+  return G_SOURCE_REMOVE;
+}
+
+// workspacev WORKSPACENAME
+static int handle_workspace_change(Event ev) {
+  if (ev.data_count < 1) {
+    return -1;
+  }
+  int ws_num = atoi(ev.data[0]);
+  g_idle_add(ui_update_active_workspace, GINT_TO_POINTER(ws_num));
+  
+  return 0;
+}
+
+// focusedmon MONNAME,WORKSPACENAME
+static int handle_focus_change(Event ev) {
+  if (ev.data_count < 2) {
+    return -1;
+  }
+  int ws_num = atoi(ev.data[1]);
+  g_idle_add(ui_update_active_workspace, GINT_TO_POINTER(ws_num));
+  
+  return 0;
+}
+
+// createworkspace WORKSPACENAME
+static int handle_create_ws(Event ev) {
+  if (ev.data_count < 1) {
+    return -1;
+  }
+  int ws_num = atoi(ev.data[0]);
+  g_idle_add(ui_show_workspace, GINT_TO_POINTER(ws_num));
+
+  return 0;
+}
+
+// destroyworkspace WORKSPACENAME
+static int handle_destroy_ws(Event ev) {
+  if (ev.data_count < 1) {
+    return -1;
+  }
+  int ws_num = atoi(ev.data[0]);
+  g_idle_add(ui_hide_workspace, GINT_TO_POINTER(ws_num));
+
+  return 0;
+}
+
+static Event event_msg_parse(char* event_msg) {
+  int data_count = 0;
+  char* event_name;
+  Event event = {0};
+
+  /* hyprland event msgs look like:
+     EVENT>>DATA\n 
+     data is a comma separated list
+  */
+  char *sep = strstr(event_msg, ">>");
+  if (sep == NULL) return event;
+
+  //seems super hacky ??
+  size_t name_len = sep - event_msg;
+  snprintf(event.event_name, MAX_EVENT_NAME, "%.*s", (int)name_len, event_msg);
+
+  char *data = sep + 2; // skip ">>"
+
+  char *token = strtok(data, ",");
+
+  while (token != NULL) {
+    event.data[data_count++] = token;
+    token = strtok(NULL, ",");
+  }
+
+  event.data_count = data_count;
+
+  return event;
+} 
+
+static int handle_event(Event ev) {
+  g_print("------------------------o\n");
+  g_print("\n--- Event Name:  %s\n", ev.event_name);
+  g_print("--- Data:\n");
+  for (int i =0; i < ev.data_count; i++) {
+    g_print("%s\n", ev.data[i]);
+  }
+  g_print("----------------------------------------------------------\n");
+
+  if (strcmp(ev.event_name, EV_WORKSPACE) == 0) {
+    handle_workspace_change(ev);
+  } else if (strcmp(ev.event_name, EV_FOCUSED) == 0) {
+    handle_focus_change(ev);
+  } else if (strcmp(ev.event_name, EV_CREATE_WORKSPACE) == 0) {
+    handle_create_ws(ev);
+  } else if (strcmp(ev.event_name, EV_DESTROY_WORKSPACE) == 0) {
+    handle_destroy_ws(ev);
+  }
+
+
+  return -1;
+}
+
+gpointer hypr_event_listener(gpointer data) {
+  int hypr_sock = hypr_connect(HYPR_EV_SOCKET_NAME);
+
+  bool listen = true;
+
+  while (listen) {
+    char msg[4096];
+    int n = read(hypr_sock, msg, sizeof(msg) - 1);
+    if (n > 0) {
+      msg[n] = '\0';
+      g_print("----------------------------------------------------------\n");
+      g_print("--\nMessage from hypr:\n%s\n--\n", msg);
+
+      //String copy line by line to get each event message then parse into Event type
+      char event_msg_full[256]; //?? sizing for strings
+      int ev_msg_idx = 0;
+      for(int i = 0; i <= n; i++) {
+        if (msg[i] == '\n') {
+          event_msg_full[ev_msg_idx] = '\0';
+          Event ev = event_msg_parse(event_msg_full);
+          int ret = handle_event(ev);
+
+          memset(event_msg_full, 0, sizeof(event_msg_full)); 
+          ev_msg_idx = 0;
+          continue;
+        }
+        event_msg_full[ev_msg_idx++] = msg[i];
+      }
+    } else {
+      g_error("Socket returned: %d fd: %d", n, hypr_sock);
+    }
+  }
+  return NULL;
+}
+
+void init_workspaces() {
+  int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
+  if (hypr_sock == -1) {
+    return;
+  }
+
+  char cmd[256];
+  snprintf(cmd, sizeof(cmd), "workspaces");
+  write(hypr_sock, cmd, strlen(cmd));
+
+  char response[4096];
+  int n = read(hypr_sock, response, sizeof(response) - 1);
+  if (n > 0) {
+    response[n] = '\0';
+    g_print("Response: %s\n", response);
+  }
+
+  for (int i = 0; i < NUM_WORKSPACES; i++) {
+    char search[16];
+    snprintf(search, sizeof(search), "workspace ID %d", i);
+    if (strstr(response, search)) {
+      gtk_widget_set_visible(workspace_buttons[i], TRUE);
+    }
+  }
+ 
+  // Should be 1 if starting from hyprland... but can probably query for this instead
+  // Set 1 as active workspace
+  gtk_widget_add_css_class(workspace_buttons[1], "text-button");
+  gtk_widget_add_css_class(workspace_buttons[1], "workspace-active");
+  gtk_widget_add_css_class(workspace_buttons[1], "keyboard-activating");
+
+}
+
+
