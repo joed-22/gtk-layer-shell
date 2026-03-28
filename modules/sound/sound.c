@@ -1,0 +1,45 @@
+#include "sound.h"
+#include "glib.h"
+#include "gtk/gtk.h"
+
+#define WP_OUTPUT_OFFSET 7
+
+static int get_sound_volume() {
+  char wpctl_output[32];
+
+  FILE *fp = popen("wpctl get-volume @DEFAULT_AUDIO_SINK@", "r");
+  if (fp) {
+    // "Volume: 0.75"
+    fgets(wpctl_output, sizeof(wpctl_output), fp);
+    pclose(fp);
+  }
+
+  float vol = 0.0f;
+  sscanf(wpctl_output, "Volume: %f", &vol);
+  int percent = (int)(vol * 100);
+
+  // "Volume: 0.75" [MUTED]   -- when muted. so return negative value so we know
+  return (strstr(wpctl_output, "MUTED")) ? -percent : percent;
+}
+
+gboolean update_sound(gpointer user_data) {
+  GtkWidget *label = GTK_WIDGET(user_data);
+  int volume = get_sound_volume();
+  // if (volume == 0) {
+  //   symbol = "";
+  // } else if (volume < 0) {
+  //   symbol = "";
+  //   volume = -volume;
+  // } else if (volume >= 50) {
+  //   symbol = "󰕾";
+  // } else if (volume < 50) {
+  //   symbol = "";
+  // }
+
+  gchar volume_str[32];
+  snprintf(volume_str, sizeof(volume_str), "%d%%", volume);
+
+  gtk_label_set_text(GTK_LABEL(label), volume_str);
+
+  return G_SOURCE_CONTINUE;
+}

@@ -9,6 +9,7 @@
 #include "modules/workspaces/workspaces.h"
 #include "modules/clock/clock.h"
 #include "modules/battery/battery.h"
+#include "modules/sound/sound.h"
 #include "modules/power/power.h"
 
 static void build_bar(GtkApplication *app, GtkWindow *gtk_window) {
@@ -101,6 +102,20 @@ static void build_bar(GtkApplication *app, GtkWindow *gtk_window) {
 
   gtk_center_box_set_end_widget(GTK_CENTER_BOX(bar_root), box_right);
 
+  // Sound 
+
+  GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
+  gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 16);
+  gtk_widget_add_css_class(sound_icon, "sound-icon");
+
+  gtk_box_append(GTK_BOX(box_right), sound_icon);
+
+  GtkWidget *sound_label = gtk_label_new("0");
+  gtk_widget_add_css_class(sound_label, "sound-label");
+
+  gtk_box_append(GTK_BOX(box_right), sound_label);
+  g_timeout_add(100, update_sound, sound_label);
+  update_sound(sound_label);
 
   // Battery Percentage
   GtkWidget *battery_label = gtk_label_new("0");
