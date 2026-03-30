@@ -1,6 +1,8 @@
 #include "sound.h"
+#include "gdk/gdk.h"
 #include "glib.h"
 #include "gtk/gtk.h"
+#include <stdio.h>
 
 #define WP_OUTPUT_OFFSET 7
 
@@ -20,6 +22,36 @@ static int get_sound_volume() {
 
   // "Volume: 0.75" [MUTED]   -- when muted. so return negative value so we know
   return (strstr(wpctl_output, "MUTED")) ? -percent : percent;
+}
+
+static int change_volume(int change) {
+  // wpctl set-volume @DEFAULT_SINK@ 5%+
+  char *direction;
+  if (change > 0) {
+    direction = "+";
+  } else {
+    direction = "-";
+    change = -change;
+  }
+  char cmd[64];
+  snprintf(cmd, sizeof(cmd), "wpctl set-volume @DEFAULT_AUDIO_SINK@ %d%%%s", change, direction);
+  GError *error = NULL;
+  g_spawn_command_line_async(cmd, &error);
+  if (error) {
+    g_printerr("Failed to set wpctl volume: %s\n", error->message);
+    g_error_free(error);
+  }
+  return 0;
+}
+
+gboolean sound_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble dy, gpointer data) {
+  if (dy > 0) {
+    change_volume(-5);
+  } else if (dy < 0) {
+    change_volume(5);
+  }
+
+  return GDK_EVENT_PROPAGATE;
 }
 
 gboolean update_sound(gpointer user_data) {

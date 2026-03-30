@@ -9,6 +9,20 @@ window {
     margin-bottom: 0.0em;
     margin-left: 0.0em;
 }
+
+.box-right {
+    margin-top: 0.0em;
+    margin-bottom: 0.0em;
+    margin-left: 0.0em;
+}
+
+.bar-separator {
+    min-width: 1px;
+    min-height: 0;
+    margin: 4px 6px;
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
 .power-btn,
 .workspace-add-btn,
 .workspace-btn {

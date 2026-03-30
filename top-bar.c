@@ -12,6 +12,17 @@
 #include "modules/sound/sound.h"
 #include "modules/power/power.h"
 
+typedef struct {
+  char name[256];
+  GtkWidget *workspace_buttons[NUM_WORKSPACES];
+} Monitor;
+
+static GtkWidget *create_separator() {
+    GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+    gtk_widget_add_css_class(sep, "bar-separator");
+    return sep;
+}
+
 static void build_bar(GtkApplication *app, GtkWindow *gtk_window) {
   // --- root horizontal bar box ---
   GtkWidget *bar_root = gtk_center_box_new();
@@ -102,29 +113,46 @@ static void build_bar(GtkApplication *app, GtkWindow *gtk_window) {
 
   gtk_center_box_set_end_widget(GTK_CENTER_BOX(bar_root), box_right);
 
+  gtk_box_append(GTK_BOX(box_right), create_separator());
+
   // Sound 
+  int spacing_sb = 2; // Spacing between children
+  GtkWidget *box_sound = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing_sb);
+  gtk_box_append(GTK_BOX(box_right), box_sound);
+  gtk_widget_add_css_class(box_sound, "box-module");
+
+  GtkEventController *scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(sound_scroll), NULL);
+  gtk_widget_add_controller(box_sound, scroll);
 
   GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
   gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 16);
   gtk_widget_add_css_class(sound_icon, "sound-icon");
-
-  gtk_box_append(GTK_BOX(box_right), sound_icon);
+  gtk_box_append(GTK_BOX(box_sound), sound_icon);
 
   GtkWidget *sound_label = gtk_label_new("0");
   gtk_widget_add_css_class(sound_label, "sound-label");
+  gtk_box_append(GTK_BOX(box_sound), sound_label);
 
-  gtk_box_append(GTK_BOX(box_right), sound_label);
   g_timeout_add(100, update_sound, sound_label);
   update_sound(sound_label);
 
+  gtk_box_append(GTK_BOX(box_right), create_separator());
+
   // Battery Percentage
+  int spacing_bb = 2; // Spacing between children
+  GtkWidget *box_battery = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing_sb);
+  gtk_box_append(GTK_BOX(box_right), box_battery);
+  gtk_widget_add_css_class(box_battery, "box-module");
+
   GtkWidget *battery_label = gtk_label_new("0");
   gtk_widget_add_css_class(battery_label, "battery-label");
 
-  gtk_box_append(GTK_BOX(box_right), battery_label);
+  gtk_box_append(GTK_BOX(box_battery), battery_label);
   g_timeout_add_seconds(1, update_battery, battery_label);
   update_battery(battery_label);
 
+  gtk_box_append(GTK_BOX(box_right), create_separator());
 
   // Power Menu
   GtkWidget *power_btn = gtk_button_new_with_label("󰐥");
@@ -135,6 +163,9 @@ static void build_bar(GtkApplication *app, GtkWindow *gtk_window) {
   g_signal_connect(power_btn, "clicked", G_CALLBACK(power_menu), NULL);
 
   gtk_box_append(GTK_BOX(box_right), power_btn);
+
+  gtk_box_append(GTK_BOX(box_right), create_separator());
+
 }
 
 static void activate(GtkApplication* app, void* _data) {
