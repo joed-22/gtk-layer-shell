@@ -11,3 +11,13 @@ gboolean update_clock(gpointer user_data) {
   return G_SOURCE_CONTINUE;
 }
 
+int setup_clock(GtkWidget *root_box) {
+  GtkWidget *clock_label = gtk_label_new("00:00");
+  gtk_widget_add_css_class(clock_label, "clock-label");
+
+  gtk_box_append(GTK_BOX(root_box), clock_label);
+  g_timeout_add_seconds(1, update_clock, clock_label);
+  update_clock(clock_label);
+
+  return 0;
+}

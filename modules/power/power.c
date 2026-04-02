@@ -9,3 +9,17 @@ void power_menu(GtkButton* self, gpointer user_data) {
     g_error_free(error);
   }
 }
+
+
+int setup_power(GtkWidget *root_box) {
+  GtkWidget *power_btn = gtk_button_new_with_label("󰐥");
+  gtk_button_set_can_shrink(GTK_BUTTON(power_btn), TRUE);
+  gtk_widget_set_focusable(power_btn, FALSE);
+  gtk_widget_add_css_class(power_btn, "power-btn");
+
+  g_signal_connect(power_btn, "clicked", G_CALLBACK(power_menu), NULL);
+
+  gtk_box_append(GTK_BOX(root_box), power_btn);
+
+  return 0;
+}

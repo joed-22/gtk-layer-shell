@@ -69,9 +69,33 @@ gboolean update_sound(gpointer user_data) {
   // }
 
   gchar volume_str[32];
-  snprintf(volume_str, sizeof(volume_str), "%d%%", volume);
+  snprintf(volume_str, sizeof(volume_str), "%d", volume);
 
   gtk_label_set_text(GTK_LABEL(label), volume_str);
 
   return G_SOURCE_CONTINUE;
+}
+
+int setup_sound(GtkWidget *root_box) {
+  GtkWidget *sound_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+
+  gtk_box_append(GTK_BOX(root_box), sound_box);
+  gtk_widget_add_css_class(sound_box, "box-module");
+
+  GtkEventController *scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(sound_scroll), NULL);
+  gtk_widget_add_controller(sound_box, scroll);
+  GtkWidget *sound_label = gtk_label_new("0");
+  gtk_widget_add_css_class(sound_label, "sound-label");
+  gtk_box_append(GTK_BOX(sound_box), sound_label);
+
+  g_timeout_add(100, update_sound, sound_label);
+  update_sound(sound_label);
+
+  GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
+  gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 16);
+  gtk_widget_add_css_class(sound_icon, "sound-icon");
+  gtk_box_append(GTK_BOX(sound_box), sound_icon);
+
+  return 0;
 }
