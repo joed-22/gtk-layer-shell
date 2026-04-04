@@ -1,4 +1,7 @@
 #include "workspaces.h"
+#include "../../app.h"
+#include "gdk/gdk.h"
+#include "glib-object.h"
 #include "glib.h"
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +15,6 @@
 #define HYPR_REQ_SOCKET_NAME ".socket.sock"
 #define HYPR_EV_SOCKET_NAME ".socket2.sock"
 
-GtkWidget *workspace_buttons[NUM_WORKSPACES]; 
 int active_workspace = 1; //Can probably init safer than assuming 1...
 
 static int hypr_connect(char* socket_name) {
@@ -31,7 +33,7 @@ static int hypr_connect(char* socket_name) {
   }
 
   char hypr_socket_path[256]; 
- snprintf(hypr_socket_path, sizeof(hypr_socket_path), "%s/hypr/%s/%s", xdg, his, socket_name);
+  snprintf(hypr_socket_path, sizeof(hypr_socket_path), "%s/hypr/%s/%s", xdg, his, socket_name);
 
   printf("Connecting to %s\n", hypr_socket_path);
 
@@ -49,9 +51,32 @@ static int hypr_connect(char* socket_name) {
   return hypr_sock;
 }
 
+static int hypr_send_cmd(char* cmd, char* resp_buf, int resp_length) {
+  int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
+  if (hypr_sock == -1) {
+    return -1;
+  }
+
+  write(hypr_sock, cmd, strlen(cmd));
+
+  int n = read(hypr_sock, resp_buf, resp_length - 1);
+  if (n > 0) {
+    resp_buf[n] = '\0';
+    g_print("resp_buff: %s\n", resp_buf);
+  }
+
+  close(hypr_sock);
+
+  return 0;
+} 
+
 void change_workspace(GtkButton* self, gpointer user_data) {
   int ws_num = GPOINTER_TO_INT(user_data);
   printf("Workspace %d clicked\n", ws_num);
+
+  if (ws_num == 0) {
+    ws_num = 10;
+  }
 
   int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
   if (hypr_sock == -1) {
@@ -63,6 +88,7 @@ void change_workspace(GtkButton* self, gpointer user_data) {
   write(hypr_sock, cmd, strlen(cmd));
 
   char response[4096];
+  int ret  = hypr_send_cmd("dispatch workspace %d", response, sizeof(response));
   int n = read(hypr_sock, response, sizeof(response) - 1);
   if (n > 0) {
     response[n] = '\0';
@@ -93,7 +119,7 @@ void add_workspace(GtkButton* self, gpointer user_data) {
 
   int new_ws = -1;
   // Loop through workspace nums, find lowest number that does not already exists
-  for (int i = 1; i <= NUM_WORKSPACES; i++) {
+  for (int i = 0; i < NUM_WORKSPACES; i++) {
     char search[16];
     snprintf(search, sizeof(search), "workspace ID %d", i); // This may work weird with workpace ID 1 and workspace ID 10... but 1 should always exists anyway...
     if (!strstr(response, search)) {
@@ -128,7 +154,7 @@ void add_workspace(GtkButton* self, gpointer user_data) {
 static gboolean ui_hide_workspace(gpointer user_data) {
   int ws_num = GPOINTER_TO_INT(user_data);
 
-  gtk_widget_set_visible(workspace_buttons[ws_num], FALSE);
+  hide_workspace_on_all_monitors(ws_num);
 
   return G_SOURCE_REMOVE;
 }
@@ -136,7 +162,7 @@ static gboolean ui_hide_workspace(gpointer user_data) {
 static gboolean ui_show_workspace(gpointer user_data) {
   int ws_num = GPOINTER_TO_INT(user_data);
 
-  gtk_widget_set_visible(workspace_buttons[ws_num], TRUE);
+  show_workspace_on_all_monitors(ws_num);
 
   return G_SOURCE_REMOVE;
 }
@@ -149,14 +175,12 @@ static gboolean ui_update_active_workspace(gpointer user_data) {
   }
 
   g_print("\nUpdating workspace as inactive --- --- %d\n", active_workspace);
-  gtk_widget_remove_css_class(workspace_buttons[active_workspace], "text-button");
-  gtk_widget_remove_css_class(workspace_buttons[active_workspace], "workspace-active");
-  gtk_widget_remove_css_class(workspace_buttons[active_workspace], "keyboard-activating");
+  set_inactive_workspace_on_all_monitors(active_workspace);
+
   active_workspace = ws_num;
+
   g_print("\nUpdating workspace as active --- --- %d\n", ws_num);
-  gtk_widget_add_css_class(workspace_buttons[active_workspace], "text-button");
-  gtk_widget_add_css_class(workspace_buttons[active_workspace], "workspace-active");
-  gtk_widget_add_css_class(workspace_buttons[active_workspace], "keyboard-activating");
+  set_active_workspace_on_all_monitors(active_workspace);
 
   return G_SOURCE_REMOVE;
 }
@@ -201,6 +225,54 @@ static int handle_destroy_ws(Event ev) {
   }
   int ws_num = atoi(ev.data[0]);
   g_idle_add(ui_hide_workspace, GINT_TO_POINTER(ws_num));
+
+  return 0;
+}
+
+// monitoraddedv2 MONITORID,MONITORNAME,MONITORDESCRIPTIO
+static int handle_add_mon(Event ev) {
+  if (ev.data_count < 2) {
+    return -1;
+  }
+
+  // TODO JUST HANDLE THIS FOMR ACTUAL GDK MSG
+  g_usleep(500000); // 500ms
+  g_print("handle_add !!!!!!!!\n\n\n");
+
+  const char* mon_name = ev.data[1];
+  g_print("mon name !!!!#@!#@!#@!    %s\n\n\n", mon_name);
+  GdkMonitor* mon = find_monitor_by_con(mon_name);
+
+  setup_window(mon);
+  init_workspaces();   //TODO this should probably go in setup_window
+
+  g_object_unref(mon);
+
+  return 0;
+}
+
+// monitorremovedv2 MONITORID,MONITORNAME,MONITORDESCRIPTION
+static int handle_destroy_mon(Event ev) {
+  if (ev.data_count < 3) {
+    return -1;
+  }
+  const char* mon_name = ev.data[1];
+
+  // Find the monitor in my app_monitors array
+  for (int i = 0; i < MAX_WINDOWS; i++) {
+    g_print("Checking mon %s with %s\n", mon_name, app_monitors[i].connector_name);
+    if (app_monitors[i].active && strcmp(mon_name, app_monitors[i].connector_name) == 0) {
+      g_print("Destroying window for monitor %s!\n", mon_name);
+      g_source_remove(app_monitors[i].battery_timeout_id);
+      g_source_remove(app_monitors[i].clock_timeout_id);
+      g_source_remove(app_monitors[i].sound_timeout_id);
+      gtk_window_destroy(GTK_WINDOW(app_monitors[i].window));
+      memset(&app_monitors[i], 0, sizeof(Monitor));
+      break;
+    }
+  }
+
+  g_print("done\n");
 
   return 0;
 }
@@ -252,8 +324,11 @@ static int handle_event(Event ev) {
     handle_create_ws(ev);
   } else if (strcmp(ev.event_name, EV_DESTROY_WORKSPACE) == 0) {
     handle_destroy_ws(ev);
+  } else if (strcmp(ev.event_name, EV_MON_ADDED) == 0) {
+    handle_add_mon(ev);
+  } else if (strcmp(ev.event_name, EV_MON_REMOVED) == 0) {
+    handle_destroy_mon(ev);
   }
-
 
   return -1;
 }
@@ -294,36 +369,113 @@ gpointer hypr_event_listener(gpointer data) {
 }
 
 void init_workspaces() {
-  int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
-  if (hypr_sock == -1) {
+
+  char response[4096];
+  int ret = hypr_send_cmd("workspaces", response, sizeof(response));
+  if (ret < 0) {
     return;
   }
 
-  char cmd[256];
-  snprintf(cmd, sizeof(cmd), "workspaces");
-  write(hypr_sock, cmd, strlen(cmd));
-
-  char response[4096];
-  int n = read(hypr_sock, response, sizeof(response) - 1);
-  if (n > 0) {
-    response[n] = '\0';
-    g_print("Response: %s\n", response);
+  // Weird check for 0/ 10
+  char search[16];
+  snprintf(search, sizeof(search), "workspace ID %d", 10);
+  if (strstr(response, search)) {
+    show_workspace_on_all_monitors(0);
   }
 
   for (int i = 0; i < NUM_WORKSPACES; i++) {
     char search[16];
     snprintf(search, sizeof(search), "workspace ID %d", i);
     if (strstr(response, search)) {
-      gtk_widget_set_visible(workspace_buttons[i], TRUE);
+      show_workspace_on_all_monitors(i);
     }
   }
- 
-  // Should be 1 if starting from hyprland... but can probably query for this instead
-  // Set 1 as active workspace
-  gtk_widget_add_css_class(workspace_buttons[1], "text-button");
-  gtk_widget_add_css_class(workspace_buttons[1], "workspace-active");
-  gtk_widget_add_css_class(workspace_buttons[1], "keyboard-activating");
+
+  ret = hypr_send_cmd("activeworkspace", response, sizeof(response));
+  g_print("Init active %s\n\n\n", response);
+
+  int active_workspace_id;
+  sscanf(response, "workspace ID %d", &active_workspace_id);
+
+  active_workspace = active_workspace_id;
+  set_active_workspace_on_all_monitors(active_workspace_id);
 
 }
 
+void show_workspace_on_all_monitors(int ws_num) {
+  if (ws_num == 10) {
+    ws_num = 0;
+  } 
 
+  if (ws_num >= NUM_WORKSPACES) {
+    g_print("Too big!\n");
+    return;
+  }
+  for (int m = 0; m < MAX_WINDOWS; m++) {
+    if (app_monitors[m].active) {
+      gtk_widget_set_visible(app_monitors[m].workspace_buttons[ws_num], TRUE);
+    }
+  }
+}
+
+void hide_workspace_on_all_monitors(int ws_num) {
+  if (ws_num == 10) {
+    ws_num = 0;
+  }
+  if (ws_num >= NUM_WORKSPACES) {
+    g_print("Too big!\n");
+    return;
+  }
+  for (int m = 0; m < MAX_WINDOWS; m++) {
+    if (app_monitors[m].active) {
+      g_print("App monitor %s\n", app_monitors[m].desc);
+      gtk_widget_set_visible(app_monitors[m].workspace_buttons[ws_num], FALSE);
+    }
+  }
+}
+
+void set_active_workspace_on_all_monitors(int ws_num) {
+  if (ws_num == 10) {
+    ws_num = 0;
+  }
+  if (ws_num >= NUM_WORKSPACES) {
+    g_print("Too big!\n");
+    return;
+  }
+  for (int m = 0; m < MAX_WINDOWS; m++) {
+    if (app_monitors[m].active) {
+      gtk_widget_add_css_class(app_monitors[m].workspace_buttons[ws_num], "text-button");
+      gtk_widget_add_css_class(app_monitors[m].workspace_buttons[ws_num], "workspace-active");
+      gtk_widget_add_css_class(app_monitors[m].workspace_buttons[ws_num], "keyboard-activating");
+    }
+  }
+}
+
+void set_inactive_workspace_on_all_monitors(int ws_num) {
+  if (ws_num == 10) {
+    ws_num = 0;
+  }
+  if (ws_num >= NUM_WORKSPACES) {
+    g_print("Too big!\n");
+    return;
+  }
+  for (int m = 0; m < MAX_WINDOWS; m++) {
+    if (app_monitors[m].active) {
+      gtk_widget_remove_css_class(app_monitors[m].workspace_buttons[ws_num], "text-button");
+      gtk_widget_remove_css_class(app_monitors[m].workspace_buttons[ws_num], "workspace-active");
+      gtk_widget_remove_css_class(app_monitors[m].workspace_buttons[ws_num], "keyboard-activating");
+    }
+  }
+}
+
+GtkWidget *create_workspace_btn(int workspace_num) {
+    char label[4];
+    snprintf(label, sizeof(label), "%d", workspace_num);
+    GtkWidget *btn = gtk_button_new_with_label(label);
+    gtk_button_set_can_shrink(GTK_BUTTON(btn), TRUE);
+    gtk_widget_set_focusable(btn, FALSE);
+    gtk_widget_set_visible(btn, FALSE);
+    gtk_widget_add_css_class(btn, "workspace-btn");
+    g_signal_connect(btn, "clicked", G_CALLBACK(change_workspace), GINT_TO_POINTER(workspace_num));
+    return btn;
+}

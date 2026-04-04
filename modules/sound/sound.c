@@ -89,7 +89,7 @@ int setup_sound(GtkWidget *root_box) {
   gtk_widget_add_css_class(sound_label, "sound-label");
   gtk_box_append(GTK_BOX(sound_box), sound_label);
 
-  g_timeout_add(100, update_sound, sound_label);
+  int timeout_id = g_timeout_add(100, update_sound, sound_label);
   update_sound(sound_label);
 
   GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
@@ -97,5 +97,5 @@ int setup_sound(GtkWidget *root_box) {
   gtk_widget_add_css_class(sound_icon, "sound-icon");
   gtk_box_append(GTK_BOX(sound_box), sound_icon);
 
-  return 0;
+  return timeout_id;
 }

@@ -16,8 +16,8 @@ int setup_clock(GtkWidget *root_box) {
   gtk_widget_add_css_class(clock_label, "clock-label");
 
   gtk_box_append(GTK_BOX(root_box), clock_label);
-  g_timeout_add_seconds(1, update_clock, clock_label);
+  int update_id = g_timeout_add_seconds(1, update_clock, clock_label);
   update_clock(clock_label);
 
-  return 0;
+  return update_id;
 }

@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include "gdk/gdk.h"
 #include "gio/gio.h"
+#include "glib-object.h"
 #include "glib.h"
 #include "glibconfig.h"
 #include <gtk4-layer-shell.h>
@@ -9,20 +10,15 @@
 #include <sys/un.h>
 
 #include "gtk/gtkshortcut.h"
-#include "modules/workspaces/workspaces.h"
+#include "app.h"
 #include "modules/clock/clock.h"
 #include "modules/battery/battery.h"
 #include "modules/sound/sound.h"
 #include "modules/power/power.h"
+#include "modules/workspaces/workspaces.h"
 
-#define MAX_WINDOWS 3
-
-typedef struct {
-  char desc[256];
-  char connector_name[256];
-  GtkWindow *window;
-  GtkWidget *workspace_buttons[NUM_WORKSPACES];
-} Monitor;
+App app_ctx = {0};
+Monitor app_monitors[MAX_WINDOWS] = {0};
 
 static GtkWidget *create_separator() {
     GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
@@ -30,10 +26,10 @@ static GtkWidget *create_separator() {
     return sep;
 }
 
-static void build_bar(GtkApplication *app, Monitor app_monitor) {
+static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   // --- root horizontal bar box ---
   GtkWidget *bar_root = gtk_center_box_new();
-  gtk_window_set_child(GTK_WINDOW(app_monitor.window), bar_root);
+  gtk_window_set_child(GTK_WINDOW(app_monitor->window), bar_root);
 
   // --- left section ---
   GtkWidget *box_left = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -49,21 +45,17 @@ static void build_bar(GtkApplication *app, Monitor app_monitor) {
   gtk_center_box_set_start_widget(GTK_CENTER_BOX(bar_root), box_left);
 
   // --- workspace buttons 1-9 ---
-  for (int i = 1; i <= NUM_WORKSPACES; i++) {
-    char label[4];
-    snprintf(label, sizeof(label), "%d", i);
-    GtkWidget *btn = gtk_button_new_with_label(label);
-    gtk_button_set_can_shrink(GTK_BUTTON(btn), TRUE);
-    gtk_widget_set_focusable(btn, FALSE);
-    gtk_widget_set_visible(btn, FALSE);
-    gtk_widget_add_css_class(btn, "workspace-btn");
-
-    g_signal_connect(btn, "clicked", G_CALLBACK(change_workspace), GINT_TO_POINTER(i));
-
+  for (int i = 1; i < NUM_WORKSPACES; i++) {
+    GtkWidget *btn = create_workspace_btn(i);
     gtk_box_append(GTK_BOX(box_left), btn);
 
-    workspace_buttons[i] = btn;
+    app_monitor->workspace_buttons[i] = btn;
   }
+
+  // Add workspace 0 / 10 in hyprland at the end
+  GtkWidget *btn = create_workspace_btn(0);
+  gtk_box_append(GTK_BOX(box_left), btn);
+  app_monitor->workspace_buttons[0] = btn;
 
   // New workspace button
   GtkWidget *add_btn = gtk_button_new_with_label("󰐕");
@@ -89,7 +81,7 @@ static void build_bar(GtkApplication *app, Monitor app_monitor) {
   gtk_center_box_set_center_widget(GTK_CENTER_BOX(bar_root), box_middle);
 
   // --- Clock ---
-  setup_clock(box_middle);
+  app_monitor->clock_timeout_id = setup_clock(box_middle);
  
 
 
@@ -110,14 +102,14 @@ static void build_bar(GtkApplication *app, Monitor app_monitor) {
 
 
   // Sound 
-  setup_sound(box_right);
+  app_monitor->sound_timeout_id = setup_sound(box_right);
 
 
   gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
   // Battery Percentage
-  setup_battery(box_right);
+  app_monitor->battery_timeout_id = setup_battery(box_right);
 
 
   gtk_box_append(GTK_BOX(box_right), create_separator());
@@ -136,73 +128,92 @@ static void on_monitors_changed(GMenuModel* self, gint position, gint removed, g
   printf("monitor changed - pos: %d, removed: %d, added: %d\n", position, removed, added);
 }
 
-static void setup_windows(GtkApplication* app, GdkDisplay* display, Monitor* app_monitors, int n_monitors) {
-  for (int i = 0; i < n_monitors; i++) {
-    GdkMonitor *monitor = g_list_model_get_item(gdk_display_get_monitors(display), i);
-    const char *mon_desc = gdk_monitor_get_description(monitor);
-    const char *con_name = gdk_monitor_get_connector(monitor);
-    GtkWindow* gtk_window = GTK_WINDOW(gtk_application_window_new(app));
-
-    printf("Monitor: %s - %s\n\n", mon_desc, con_name);
-
-    printf("check1\n");
-    app_monitors[i].window = gtk_window;
-    snprintf(app_monitors[i].desc,  sizeof(app_monitors[i].desc), "%s", mon_desc);
-    snprintf(app_monitors[i].connector_name,  sizeof(app_monitors[i].connector_name), "%s", con_name);
-
-    printf("check6\n");
-    gtk_layer_init_for_window(gtk_window);
-    gtk_layer_set_monitor(gtk_window, monitor);
-    gtk_layer_set_layer(gtk_window, GTK_LAYER_SHELL_LAYER_TOP);
-    gtk_layer_auto_exclusive_zone_enable(gtk_window);
-
-    printf("check5\n");
-    gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_LEFT, 0);
-    gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_RIGHT, 0);
-    gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_TOP, 0);
-    gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
-
-    printf("check4\n");
-    static const gboolean anchors[] = {TRUE, TRUE, TRUE, FALSE};
-    for (int i = 0; i < GTK_LAYER_SHELL_EDGE_ENTRY_NUMBER; i++) {
-      gtk_layer_set_anchor(gtk_window, i, anchors[i]);
+// caller must call g_object_unref
+GdkMonitor* find_monitor_by_con(const char *connector) {
+    GListModel *monitors = gdk_display_get_monitors(app_ctx.gdk_display);
+    guint n = g_list_model_get_n_items(monitors);
+    g_print("GDK sees %d monitors\n", n);
+    for (guint i = 0; i < n; i++) {
+        GdkMonitor *mon = g_list_model_get_item(monitors, i);
+        if (strcmp(gdk_monitor_get_connector(mon), connector) == 0) {
+            g_print("Matched %s ]]]]]]]]]]]]]]]]]]\n\n", connector);
+            return mon; 
+        }
+        g_object_unref(mon);
     }
+    return NULL;
+}
 
-    printf("check3\n");
-    int width = -1;
-    int height = 32;
-    gtk_window_set_default_size(GTK_WINDOW(gtk_window), width, height);
+void setup_window(GdkMonitor *monitor) {
+  const char *mon_desc = gdk_monitor_get_description(monitor);
+  const char *con_name = gdk_monitor_get_connector(monitor);
+  GtkWindow* gtk_window = GTK_WINDOW(gtk_application_window_new(app_ctx.gtk_app));
 
-    printf("check2\n");
-    build_bar(app, app_monitors[i]);
+  printf("Monitor: %s - %s\n\n", mon_desc, con_name);
 
-    gtk_window_present(gtk_window);
-    g_object_unref(monitor);
+  // find un-active free monitor slot in array
+  int free_mon_idx;
+  for (int i = 0; i < MAX_WINDOWS; i++) {
+    if (!app_monitors[i].active) {
+      free_mon_idx = i;
+      break;
+    } 
   }
+
+  app_monitors[free_mon_idx].active = 1;
+  app_monitors[free_mon_idx].window = gtk_window;
+  snprintf(app_monitors[free_mon_idx].desc,  sizeof(app_monitors[free_mon_idx].desc), "%s", mon_desc);
+  snprintf(app_monitors[free_mon_idx].connector_name,  sizeof(app_monitors[free_mon_idx].connector_name), "%s", con_name);
+
+  gtk_layer_init_for_window(gtk_window);
+  gtk_layer_set_monitor(gtk_window, monitor);
+  gtk_layer_set_layer(gtk_window, GTK_LAYER_SHELL_LAYER_TOP);
+  gtk_layer_auto_exclusive_zone_enable(gtk_window);
+
+  gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_LEFT, 0);
+  gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_RIGHT, 0);
+  gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_TOP, 0);
+  gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
+
+  static const gboolean anchors[] = {TRUE, TRUE, TRUE, FALSE};
+  for (int i = 0; i < GTK_LAYER_SHELL_EDGE_ENTRY_NUMBER; i++) {
+    gtk_layer_set_anchor(gtk_window, i, anchors[i]);
+  }
+
+  int width = -1;
+  int height = 32;
+  gtk_window_set_default_size(GTK_WINDOW(gtk_window), width, height);
+
+  build_bar(app_ctx.gtk_app, &app_monitors[free_mon_idx]);
+
+  gtk_window_present(gtk_window);
 }
 
 static void activate(GtkApplication* app, void* _data) {
   (void)_data;
 
+  app_ctx.gdk_display = gdk_display_get_default();
+
   // Use custom css file
   GtkCssProvider *provider = gtk_css_provider_new();
   gtk_css_provider_load_from_path(provider, "/home/joed/prj/gtk-lay-shell/style.css");
   gtk_style_context_add_provider_for_display(
-    gdk_display_get_default(),
+    app_ctx.gdk_display,
     GTK_STYLE_PROVIDER(provider),
     GTK_STYLE_PROVIDER_PRIORITY_USER);
 
-  GdkDisplay *gdk_display = gdk_display_get_default();
-  GListModel *gdk_monitors = gdk_display_get_monitors(gdk_display);
-  Monitor app_monitors[MAX_WINDOWS]; 
-
+  GListModel *gdk_monitors = gdk_display_get_monitors(app_ctx.gdk_display);
   int n_monitors = MIN(g_list_model_get_n_items(gdk_monitors), MAX_WINDOWS);
 
   printf("monitors %d\n", n_monitors);
 
-  setup_windows(app, gdk_display, app_monitors, n_monitors);
+  for (int i = 0; i < n_monitors; i++) {
+    GdkMonitor *monitor = g_list_model_get_item(gdk_display_get_monitors(app_ctx.gdk_display), i);
+    setup_window(monitor);
+    g_object_unref(monitor);
+  }
 
-  // g_signal_connect(monitors, "items-changed", G_CALLBACK(on_monitors_changed), NULL);  -- Could track monitor changes like this... but hyprland does already and we parse already
+  g_signal_connect(gdk_monitors, "items-changed", G_CALLBACK(on_monitors_changed), NULL);
   GThread *hypr_event_thread = g_thread_new("hypr-events", hypr_event_listener, NULL);
 
   init_workspaces();
@@ -210,7 +221,9 @@ static void activate(GtkApplication* app, void* _data) {
 
 int main(int argc, char **argv) {
   GtkApplication* app = gtk_application_new("com.github.wmww.gtk4-layer-shell.example", G_APPLICATION_DEFAULT_FLAGS);
-  g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);
+  app_ctx.gtk_app = app; 
+
+  g_signal_connect(app_ctx.gtk_app, "activate", G_CALLBACK(activate), NULL);
   int status = g_application_run(G_APPLICATION(app), argc, argv);
   g_object_unref(app);
   return status;

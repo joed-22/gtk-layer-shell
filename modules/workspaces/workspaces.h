@@ -7,8 +7,6 @@
 #define MAX_EVENT_NAME 64
 #define MAX_EVENT_DATA 256
 
-#define NUM_WORKSPACES 9
-extern GtkWidget *workspace_buttons[NUM_WORKSPACES];
 extern int active_workspace;
 
 #define EV_WORKSPACE "workspace"
@@ -16,11 +14,8 @@ extern int active_workspace;
 #define EV_FOCUSED "focusedmon"
 #define EV_CREATE_WORKSPACE "createworkspace"
 #define EV_DESTROY_WORKSPACE "destroyworkspace"
-
-
-
-
-
+#define EV_MON_REMOVED "monitorremovedv2"
+#define EV_MON_ADDED "monitoraddedv2"
 
 
 typedef struct {
@@ -29,10 +24,16 @@ typedef struct {
     const char *data[MAX_EVENT_DATA];
 } Event; //todo make this opaque ptr
 
+
+GtkWidget *create_workspace_btn(int i);
 void init_workspaces();
 void change_workspace(GtkButton* self, gpointer user_data);
 void add_workspace(GtkButton* self, gpointer user_data);
 gpointer hypr_event_listener(gpointer data);
 
+void show_workspace_on_all_monitors(int ws_num);
+void hide_workspace_on_all_monitors(int ws_num);
+void set_active_workspace_on_all_monitors(int ws_num);
+void set_inactive_workspace_on_all_monitors(int ws_num);
 
 #endif // WORKSPACE_H

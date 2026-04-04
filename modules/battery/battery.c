@@ -148,8 +148,8 @@ int setup_battery(GtkWidget *root_box) {
   bw->label = battery_label;
   bw->icon  = battery_icon;
 
-  g_timeout_add_seconds(1, update_battery, bw);
+  int timeout_id = g_timeout_add_seconds(1, update_battery, bw);
   update_battery(bw);
 
-  return 0;
+  return timeout_id;
 }
