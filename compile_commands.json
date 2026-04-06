@@ -1,6 +1,6 @@
 [
   {
-    "file": "top-bar.c",
+    "file": "main.c",
     "arguments": [
       "gcc",
       "-I/usr/include/gtk4-layer-shell",
@@ -25,7 +25,7 @@
       "-I/usr/include/blkid",
       "-I/usr/include/sysprof-6",
       "-pthread",
-      "top-bar.c",
+      "main.c",
       "-o",
       "top-bar"
     ],

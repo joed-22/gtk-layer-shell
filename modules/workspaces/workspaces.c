@@ -78,24 +78,10 @@ void change_workspace(GtkButton* self, gpointer user_data) {
     ws_num = 10;
   }
 
-  int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
-  if (hypr_sock == -1) {
-    return;
-  }
-
   char cmd[256];
-  snprintf(cmd, sizeof(cmd), "dispatch workspace %d", ws_num);
-  write(hypr_sock, cmd, strlen(cmd));
-
+  snprintf(cmd, sizeof(cmd),"dispatch workspace %d", ws_num);
   char response[4096];
-  int ret  = hypr_send_cmd("dispatch workspace %d", response, sizeof(response));
-  int n = read(hypr_sock, response, sizeof(response) - 1);
-  if (n > 0) {
-    response[n] = '\0';
-    g_print("Response: %s\n", response);
-  }
-
-  close(hypr_sock); 
+  int ret  = hypr_send_cmd(cmd, response, sizeof(response));
 }
 
 void add_workspace(GtkButton* self, gpointer user_data) {
@@ -119,7 +105,7 @@ void add_workspace(GtkButton* self, gpointer user_data) {
 
   int new_ws = -1;
   // Loop through workspace nums, find lowest number that does not already exists
-  for (int i = 0; i < NUM_WORKSPACES; i++) {
+  for (int i = 1; i < NUM_WORKSPACES; i++) {
     char search[16];
     snprintf(search, sizeof(search), "workspace ID %d", i); // This may work weird with workpace ID 1 and workspace ID 10... but 1 should always exists anyway...
     if (!strstr(response, search)) {
@@ -478,4 +464,13 @@ GtkWidget *create_workspace_btn(int workspace_num) {
     gtk_widget_add_css_class(btn, "workspace-btn");
     g_signal_connect(btn, "clicked", G_CALLBACK(change_workspace), GINT_TO_POINTER(workspace_num));
     return btn;
+}
+
+gboolean workspace_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble dy, gpointer data) {
+  if (dy > 0) {
+    change_workspace(NULL, GINT_TO_POINTER(active_workspace + 1));
+  } else if (dy < 0) {
+    change_workspace(NULL, GINT_TO_POINTER(active_workspace - 1));
+  }
+  return GDK_EVENT_PROPAGATE;
 }

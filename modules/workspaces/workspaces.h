@@ -31,6 +31,8 @@ void change_workspace(GtkButton* self, gpointer user_data);
 void add_workspace(GtkButton* self, gpointer user_data);
 gpointer hypr_event_listener(gpointer data);
 
+gboolean workspace_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble dy, gpointer data);
+
 void show_workspace_on_all_monitors(int ws_num);
 void hide_workspace_on_all_monitors(int ws_num);
 void set_active_workspace_on_all_monitors(int ws_num);

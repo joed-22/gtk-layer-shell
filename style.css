@@ -42,6 +42,13 @@ window {
     border-color: #fff;
 }
 
+.workspace-btn-laptop {
+    margin-top: 0.4em;
+    margin-bottom: 0.0em;
+    padding: 0 0.3em;
+    font-size: 0.8em;
+}
+
 .workspace-add-btn {
     margin-top: 0.3em;
     margin-bottom: 0.0em;

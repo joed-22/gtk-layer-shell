@@ -55,6 +55,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   // Add workspace 0 / 10 in hyprland at the end
   GtkWidget *btn = create_workspace_btn(0);
   gtk_box_append(GTK_BOX(box_left), btn);
+  gtk_widget_add_css_class(btn, "workspace-btn-laptop");
   app_monitor->workspace_buttons[0] = btn;
 
   // New workspace button
@@ -67,6 +68,11 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   g_signal_connect(add_btn, "clicked", G_CALLBACK(add_workspace), NULL);
   gtk_box_append(GTK_BOX(box_left), add_btn);
+
+  // Add scroll func to workspaces box
+  GtkEventController *ws_scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+  g_signal_connect(ws_scroll, "scroll", G_CALLBACK(workspace_scroll), NULL);
+  gtk_widget_add_controller(box_left, ws_scroll);
 
 
   // --- middle section ---
