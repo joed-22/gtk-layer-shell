@@ -136,6 +136,26 @@ void add_workspace(GtkButton* self, gpointer user_data) {
 
 }
 
+static gboolean ui_destroy_monitor(gpointer data) {
+  Monitor *mon = (Monitor *)data;
+  g_source_remove(mon->battery_timeout_id);
+  g_source_remove(mon->clock_timeout_id);
+  g_source_remove(mon->sound_timeout_id);
+  gtk_window_destroy(GTK_WINDOW(mon->window));
+  memset(mon, 0, sizeof(Monitor));
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean ui_add_monitor(gpointer data) {
+  GdkMonitor *mon = (GdkMonitor *)data;
+
+  setup_window(mon);
+  init_workspaces();   //TODO this should probably go in setup_window
+  
+  g_object_unref(mon);
+
+  return G_SOURCE_REMOVE;
+}
 
 static gboolean ui_hide_workspace(gpointer user_data) {
   int ws_num = GPOINTER_TO_INT(user_data);
@@ -204,6 +224,7 @@ static int handle_create_ws(Event ev) {
   return 0;
 }
 
+
 // destroyworkspace WORKSPACENAME
 static int handle_destroy_ws(Event ev) {
   if (ev.data_count < 1) {
@@ -221,18 +242,25 @@ static int handle_add_mon(Event ev) {
     return -1;
   }
 
+
   // TODO JUST HANDLE THIS FOMR ACTUAL GDK MSG
   g_usleep(500000); // 500ms
-  g_print("handle_add !!!!!!!!\n\n\n");
 
   const char* mon_name = ev.data[1];
-  g_print("mon name !!!!#@!#@!#@!    %s\n\n\n", mon_name);
+
+  if (strcmp(mon_name, "FALLBACK") == 0) { 
+    g_print("FALLBACK detected ... skipping!");
+    return -1;
+  }
+
+  g_print("Adding monitor: %s\n", mon_name);
   GdkMonitor* mon = find_monitor_by_con(mon_name);
+  if (mon == NULL) {
+    g_print("Unable to find mon %s", mon_name);
+    return -1;
+  }
 
-  setup_window(mon);
-  init_workspaces();   //TODO this should probably go in setup_window
-
-  g_object_unref(mon);
+  g_idle_add(ui_add_monitor, mon);
 
   return 0;
 }
@@ -249,11 +277,7 @@ static int handle_destroy_mon(Event ev) {
     g_print("Checking mon %s with %s\n", mon_name, app_monitors[i].connector_name);
     if (app_monitors[i].active && strcmp(mon_name, app_monitors[i].connector_name) == 0) {
       g_print("Destroying window for monitor %s!\n", mon_name);
-      g_source_remove(app_monitors[i].battery_timeout_id);
-      g_source_remove(app_monitors[i].clock_timeout_id);
-      g_source_remove(app_monitors[i].sound_timeout_id);
-      gtk_window_destroy(GTK_WINDOW(app_monitors[i].window));
-      memset(&app_monitors[i], 0, sizeof(Monitor));
+      g_idle_add(ui_destroy_monitor, &app_monitors[i]);
       break;
     }
   }

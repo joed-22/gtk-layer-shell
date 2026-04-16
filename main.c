@@ -142,7 +142,7 @@ GdkMonitor* find_monitor_by_con(const char *connector) {
     for (guint i = 0; i < n; i++) {
         GdkMonitor *mon = g_list_model_get_item(monitors, i);
         if (strcmp(gdk_monitor_get_connector(mon), connector) == 0) {
-            g_print("Matched %s ]]]]]]]]]]]]]]]]]]\n\n", connector);
+            g_print("Matched %s \n", connector);
             return mon; 
         }
         g_object_unref(mon);
