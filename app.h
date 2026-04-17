@@ -4,6 +4,9 @@
 #include "gdk/gdk.h"
 #include "glib.h"
 #include "gtk/gtk.h"
+#include <time.h>
+#include <stdio.h>
+#include <stdarg.h>
 
 #define MAX_WINDOWS 3
 #define NUM_WORKSPACES 10
@@ -31,5 +34,20 @@ extern Monitor app_monitors[MAX_WINDOWS];
 extern GdkMonitor* find_monitor_by_con(const char *connector);
 
 extern void setup_window(GdkMonitor *monitor);
+
+static inline void log_msg(const char *fmt, ...) {
+  time_t now = time(NULL);
+  struct tm tm_info;
+  localtime_r(&now, &tm_info);
+  char time_str[9];
+  strftime(time_str, sizeof(time_str), "%H:%M:%S", &tm_info);
+
+  va_list args;
+  va_start(args, fmt);
+  printf("[%s] ", time_str);
+  vprintf(fmt, args);
+  va_end(args);
+  fflush(stdout);
+}
 
 #endif // APP_H

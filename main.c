@@ -8,6 +8,7 @@
 #include <gtk/gtk.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <signal.h>
 
 #include "gtk/gtkshortcut.h"
 #include "app.h"
@@ -19,6 +20,12 @@
 
 App app_ctx = {0};
 Monitor app_monitors[MAX_WINDOWS] = {0};
+
+static void signal_handler(int sig) {
+  log_msg("RECEIVED SIGNAL: %d (%s)\n", sig, strsignal(sig));
+  fflush(stdout);
+  exit(sig + 128);
+}
 
 static GtkWidget *create_separator() {
     GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
@@ -131,18 +138,18 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 }
 
 static void on_monitors_changed(GMenuModel* self, gint position, gint removed, gint added, gpointer user_data) {
-  printf("monitor changed - pos: %d, removed: %d, added: %d\n", position, removed, added);
+  log_msg("monitor changed - pos: %d, removed: %d, added: %d\n", position, removed, added);
 }
 
 // caller must call g_object_unref
 GdkMonitor* find_monitor_by_con(const char *connector) {
     GListModel *monitors = gdk_display_get_monitors(app_ctx.gdk_display);
     guint n = g_list_model_get_n_items(monitors);
-    g_print("GDK sees %d monitors\n", n);
+    log_msg("GDK sees %d monitors\n", n);
     for (guint i = 0; i < n; i++) {
         GdkMonitor *mon = g_list_model_get_item(monitors, i);
         if (strcmp(gdk_monitor_get_connector(mon), connector) == 0) {
-            g_print("Matched %s \n", connector);
+            log_msg("Matched %s \n", connector);
             return mon; 
         }
         g_object_unref(mon);
@@ -155,7 +162,7 @@ void setup_window(GdkMonitor *monitor) {
   const char *con_name = gdk_monitor_get_connector(monitor);
   GtkWindow* gtk_window = GTK_WINDOW(gtk_application_window_new(app_ctx.gtk_app));
 
-  printf("Monitor: %s - %s\n\n", mon_desc, con_name);
+  log_msg("Monitor: %s - %s\n\n", mon_desc, con_name);
 
   // find un-active free monitor slot in array
   int free_mon_idx;
@@ -211,7 +218,7 @@ static void activate(GtkApplication* app, void* _data) {
   GListModel *gdk_monitors = gdk_display_get_monitors(app_ctx.gdk_display);
   int n_monitors = MIN(g_list_model_get_n_items(gdk_monitors), MAX_WINDOWS);
 
-  printf("monitors %d\n", n_monitors);
+  log_msg("monitors %d\n", n_monitors);
 
   for (int i = 0; i < n_monitors; i++) {
     GdkMonitor *monitor = g_list_model_get_item(gdk_display_get_monitors(app_ctx.gdk_display), i);
@@ -226,11 +233,22 @@ static void activate(GtkApplication* app, void* _data) {
 }
 
 int main(int argc, char **argv) {
-  GtkApplication* app = gtk_application_new("com.github.wmww.gtk4-layer-shell.example", G_APPLICATION_DEFAULT_FLAGS);
+  signal(SIGTERM, signal_handler);
+  signal(SIGHUP, signal_handler);
+  signal(SIGINT, signal_handler);
+  signal(SIGPWR, signal_handler);
+  signal(SIGUSR1, signal_handler);
+  signal(SIGUSR2, signal_handler);
+  
+  GtkApplication* app = gtk_application_new(NULL, G_APPLICATION_DEFAULT_FLAGS);
   app_ctx.gtk_app = app; 
+
+  g_application_hold(G_APPLICATION(app));  
 
   g_signal_connect(app_ctx.gtk_app, "activate", G_CALLBACK(activate), NULL);
   int status = g_application_run(G_APPLICATION(app), argc, argv);
   g_object_unref(app);
+
+  log_msg("Good bye ;) - %d", status);
   return status;
 }

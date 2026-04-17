@@ -35,7 +35,7 @@ static int hypr_connect(char* socket_name) {
   char hypr_socket_path[256]; 
   snprintf(hypr_socket_path, sizeof(hypr_socket_path), "%s/hypr/%s/%s", xdg, his, socket_name);
 
-  printf("Connecting to %s\n", hypr_socket_path);
+  log_msg("Connecting to %s\n", hypr_socket_path);
 
   struct sockaddr_un server_addr;
   memset(&server_addr, 0, sizeof(struct sockaddr_un));
@@ -62,7 +62,7 @@ static int hypr_send_cmd(char* cmd, char* resp_buf, int resp_length) {
   int n = read(hypr_sock, resp_buf, resp_length - 1);
   if (n > 0) {
     resp_buf[n] = '\0';
-    g_print("resp_buff: %s\n", resp_buf);
+    log_msg("resp_buff: %s\n", resp_buf);
   }
 
   close(hypr_sock);
@@ -72,7 +72,7 @@ static int hypr_send_cmd(char* cmd, char* resp_buf, int resp_length) {
 
 void change_workspace(GtkButton* self, gpointer user_data) {
   int ws_num = GPOINTER_TO_INT(user_data);
-  printf("Workspace %d clicked\n", ws_num);
+  log_msg("Workspace %d clicked\n", ws_num);
 
   if (ws_num == 0) {
     ws_num = 10;
@@ -98,7 +98,7 @@ void add_workspace(GtkButton* self, gpointer user_data) {
   int n = read(hypr_sock, response, sizeof(response) - 1);
   if (n > 0) {
     response[n] = '\0';
-    g_print("Response: %s\n", response);
+    log_msg("Response: %s\n", response);
   }
 
   close(hypr_sock); 
@@ -109,7 +109,7 @@ void add_workspace(GtkButton* self, gpointer user_data) {
     char search[16];
     snprintf(search, sizeof(search), "workspace ID %d", i); // This may work weird with workpace ID 1 and workspace ID 10... but 1 should always exists anyway...
     if (!strstr(response, search)) {
-      g_print("found empty workspace: %d", i);
+      log_msg("found empty workspace: %d", i);
       new_ws = i;
       break;
     }
@@ -122,16 +122,16 @@ void add_workspace(GtkButton* self, gpointer user_data) {
 
   //Once we find workspace, switch to it
   snprintf(cmd, sizeof(cmd), "dispatch workspace %d", new_ws);
-  g_print("sending cmd %s", cmd);
+  log_msg("sending cmd %s", cmd);
   write(hypr_sock, cmd, strlen(cmd));
 
-  g_print("waiting on resp cmd %s", cmd);
+  log_msg("waiting on resp cmd %s", cmd);
   n = read(hypr_sock, response, sizeof(response) - 1);
   if (n > 0) {
     response[n] = '\0';
-    g_print("Response: %s\n", response);
+    log_msg("Response: %s\n", response);
   } else {
-    g_print("empty");
+    log_msg("empty");
   }
 
 }
@@ -180,12 +180,12 @@ static gboolean ui_update_active_workspace(gpointer user_data) {
     return G_SOURCE_REMOVE;
   }
 
-  g_print("\nUpdating workspace as inactive --- --- %d\n", active_workspace);
+  log_msg("Updating workspace as inactive --- --- %d\n", active_workspace);
   set_inactive_workspace_on_all_monitors(active_workspace);
 
   active_workspace = ws_num;
 
-  g_print("\nUpdating workspace as active --- --- %d\n", ws_num);
+  log_msg("Updating workspace as active --- --- %d\n", ws_num);
   set_active_workspace_on_all_monitors(active_workspace);
 
   return G_SOURCE_REMOVE;
@@ -249,14 +249,14 @@ static int handle_add_mon(Event ev) {
   const char* mon_name = ev.data[1];
 
   if (strcmp(mon_name, "FALLBACK") == 0) { 
-    g_print("FALLBACK detected ... skipping!");
+    log_msg("FALLBACK detected ... skipping!");
     return -1;
   }
 
-  g_print("Adding monitor: %s\n", mon_name);
+  log_msg("Adding monitor: %s\n", mon_name);
   GdkMonitor* mon = find_monitor_by_con(mon_name);
   if (mon == NULL) {
-    g_print("Unable to find mon %s", mon_name);
+    log_msg("Unable to find mon %s", mon_name);
     return -1;
   }
 
@@ -274,15 +274,15 @@ static int handle_destroy_mon(Event ev) {
 
   // Find the monitor in my app_monitors array
   for (int i = 0; i < MAX_WINDOWS; i++) {
-    g_print("Checking mon %s with %s\n", mon_name, app_monitors[i].connector_name);
+    log_msg("Checking mon %s with %s\n", mon_name, app_monitors[i].connector_name);
     if (app_monitors[i].active && strcmp(mon_name, app_monitors[i].connector_name) == 0) {
-      g_print("Destroying window for monitor %s!\n", mon_name);
+      log_msg("Destroying window for monitor %s!\n", mon_name);
       g_idle_add(ui_destroy_monitor, &app_monitors[i]);
       break;
     }
   }
 
-  g_print("done\n");
+  log_msg("done\n");
 
   return 0;
 }
@@ -318,13 +318,13 @@ static Event event_msg_parse(char* event_msg) {
 } 
 
 static int handle_event(Event ev) {
-  g_print("------------------------o\n");
-  g_print("\n--- Event Name:  %s\n", ev.event_name);
-  g_print("--- Data:\n");
+  log_msg("------------------------o\n");
+  log_msg("--- Event Name:  %s\n", ev.event_name);
+  log_msg("--- Data:\n");
   for (int i =0; i < ev.data_count; i++) {
-    g_print("%s\n", ev.data[i]);
+    log_msg("%s\n", ev.data[i]);
   }
-  g_print("----------------------------------------------------------\n");
+  log_msg("----------------------------------------------------------\n");
 
   if (strcmp(ev.event_name, EV_WORKSPACE) == 0) {
     handle_workspace_change(ev);
@@ -345,6 +345,10 @@ static int handle_event(Event ev) {
 
 gpointer hypr_event_listener(gpointer data) {
   int hypr_sock = hypr_connect(HYPR_EV_SOCKET_NAME);
+  if (hypr_sock == -1) {
+    log_msg("Failed to connect to hyprland event socket\n");
+    return NULL;
+  }
 
   bool listen = true;
 
@@ -353,8 +357,8 @@ gpointer hypr_event_listener(gpointer data) {
     int n = read(hypr_sock, msg, sizeof(msg) - 1);
     if (n > 0) {
       msg[n] = '\0';
-      g_print("----------------------------------------------------------\n");
-      g_print("--\nMessage from hypr:\n%s\n--\n", msg);
+      log_msg("----------------------------------------------------------\n");
+      log_msg("--\nMessage from hypr:\n%s\n--\n", msg);
 
       //String copy line by line to get each event message then parse into Event type
       char event_msg_full[256]; //?? sizing for strings
@@ -372,7 +376,14 @@ gpointer hypr_event_listener(gpointer data) {
         event_msg_full[ev_msg_idx++] = msg[i];
       }
     } else {
-      g_error("Socket returned: %d fd: %d", n, hypr_sock);
+      log_msg("Socket connection closed or error (returned: %d). Attempting to reconnect ...\n", n);
+      close(hypr_sock);
+      g_usleep(1000000); // 1 sec
+      hypr_sock = hypr_connect(HYPR_EV_SOCKET_NAME);
+      if (hypr_sock == -1) {
+        log_msg("Failed to reconnect to hyprland event socket\n");
+        listen = false;
+      }
     }
   }
   return NULL;
@@ -402,7 +413,7 @@ void init_workspaces() {
   }
 
   ret = hypr_send_cmd("activeworkspace", response, sizeof(response));
-  g_print("Init active %s\n\n\n", response);
+  log_msg("Init active %s\n\n\n", response);
 
   int active_workspace_id;
   sscanf(response, "workspace ID %d", &active_workspace_id);
@@ -418,7 +429,7 @@ void show_workspace_on_all_monitors(int ws_num) {
   } 
 
   if (ws_num >= NUM_WORKSPACES) {
-    g_print("Too big!\n");
+    log_msg("Too big!\n");
     return;
   }
   for (int m = 0; m < MAX_WINDOWS; m++) {
@@ -433,12 +444,12 @@ void hide_workspace_on_all_monitors(int ws_num) {
     ws_num = 0;
   }
   if (ws_num >= NUM_WORKSPACES) {
-    g_print("Too big!\n");
+    log_msg("Too big!\n");
     return;
   }
   for (int m = 0; m < MAX_WINDOWS; m++) {
     if (app_monitors[m].active) {
-      g_print("App monitor %s\n", app_monitors[m].desc);
+      log_msg("App monitor %s\n", app_monitors[m].desc);
       gtk_widget_set_visible(app_monitors[m].workspace_buttons[ws_num], FALSE);
     }
   }
@@ -449,7 +460,7 @@ void set_active_workspace_on_all_monitors(int ws_num) {
     ws_num = 0;
   }
   if (ws_num >= NUM_WORKSPACES) {
-    g_print("Too big!\n");
+    log_msg("Too big!\n");
     return;
   }
   for (int m = 0; m < MAX_WINDOWS; m++) {
@@ -466,7 +477,7 @@ void set_inactive_workspace_on_all_monitors(int ws_num) {
     ws_num = 0;
   }
   if (ws_num >= NUM_WORKSPACES) {
-    g_print("Too big!\n");
+    log_msg("Too big!\n");
     return;
   }
   for (int m = 0; m < MAX_WINDOWS; m++) {
