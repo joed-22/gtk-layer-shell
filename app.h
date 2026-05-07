@@ -27,6 +27,7 @@ typedef struct {
   guint clock_timeout_id;
   guint battery_timeout_id;
   guint sound_timeout_id;
+  guint bt_timeout_id;
 } Monitor;
 
 extern Monitor app_monitors[MAX_WINDOWS];

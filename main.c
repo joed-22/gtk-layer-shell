@@ -16,6 +16,7 @@
 #include "modules/battery/battery.h"
 #include "modules/sound/sound.h"
 #include "modules/power/power.h"
+#include "modules/bluetooth/bluetooth.h"
 #include "modules/workspaces/workspaces.h"
 
 App app_ctx = {0};
@@ -116,6 +117,13 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   // Sound 
   app_monitor->sound_timeout_id = setup_sound(box_right);
+
+
+  gtk_box_append(GTK_BOX(box_right), create_separator());
+
+
+  // Bluetooth
+  app_monitor->bt_timeout_id = setup_bt(box_right);
 
 
   gtk_box_append(GTK_BOX(box_right), create_separator());

@@ -73,3 +73,12 @@ window {
 .workspace-add-btn:hover > * {
     opacity: 1.0;
 }
+
+.bt-active {
+}
+
+.bt-inactive {
+    opacity: 0.35;
+}
+
+

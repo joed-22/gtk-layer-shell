@@ -38,6 +38,7 @@ const char* icon_map_battery[] = {
   "battery-level-0-symbolic", 
 };
 
+//TODO can def do this cleaner with some %
 static int get_icon_map_idx(int capacity) {
   if (capacity >= 100) {
     return 0;

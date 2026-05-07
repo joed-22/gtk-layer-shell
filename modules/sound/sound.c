@@ -3,6 +3,7 @@
 #include "glib.h"
 #include "gtk/gtk.h"
 #include <stdio.h>
+#include <unistd.h>
 #include "../../app.h"
 
 #define WP_OUTPUT_OFFSET 7
@@ -12,7 +13,7 @@ static int get_sound_volume() {
 
   FILE *fp = popen("wpctl get-volume @DEFAULT_AUDIO_SINK@", "r");
   if (fp) {
-    // "Volume: 0.75"
+    // "Volume: 0.75
     fgets(wpctl_output, sizeof(wpctl_output), fp);
     pclose(fp);
   }
@@ -77,8 +78,19 @@ gboolean update_sound(gpointer user_data) {
   return G_SOURCE_CONTINUE;
 }
 
+
+void open_sound_mixer(GtkButton* self, gpointer user_data) {
+  log_msg("Calling pavucontrol!");
+  g_spawn_command_line_async("pavucontrol", NULL);
+}
+
+
 int setup_sound(GtkWidget *root_box) {
   GtkWidget *sound_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+
+  GtkGesture* click_gest = gtk_gesture_click_new();
+  g_signal_connect(click_gest, "released", G_CALLBACK(open_sound_mixer), NULL);
+  gtk_widget_add_controller(sound_box, GTK_EVENT_CONTROLLER(click_gest));
 
   gtk_box_append(GTK_BOX(root_box), sound_box);
   gtk_widget_add_css_class(sound_box, "box-module");
@@ -90,7 +102,7 @@ int setup_sound(GtkWidget *root_box) {
   gtk_widget_add_css_class(sound_label, "sound-label");
   gtk_box_append(GTK_BOX(sound_box), sound_label);
 
-  int timeout_id = g_timeout_add(100, update_sound, sound_label);
+  int timeout_id = g_timeout_add(500, update_sound, sound_label);
   update_sound(sound_label);
 
   GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
