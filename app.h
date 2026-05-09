@@ -36,6 +36,16 @@ extern GdkMonitor* find_monitor_by_con(const char *connector);
 
 extern void setup_window(GdkMonitor *monitor);
 
+static inline void on_module_pressed(GtkGestureClick *g, int n, double x, double y, gpointer widget) {
+  (void)g; (void)n; (void)x; (void)y;
+  gtk_widget_add_css_class(GTK_WIDGET(widget), "module-pressed");
+}
+
+static inline void on_module_released(GtkGestureClick *g, int n, double x, double y, gpointer widget) {
+  (void)g; (void)n; (void)x; (void)y;
+  gtk_widget_remove_css_class(GTK_WIDGET(widget), "module-pressed");
+}
+
 static inline void log_msg(const char *fmt, ...) {
   time_t now = time(NULL);
   struct tm tm_info;

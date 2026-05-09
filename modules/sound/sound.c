@@ -89,7 +89,9 @@ int setup_sound(GtkWidget *root_box) {
   GtkWidget *sound_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
 
   GtkGesture* click_gest = gtk_gesture_click_new();
-  g_signal_connect(click_gest, "released", G_CALLBACK(open_sound_mixer), NULL);
+  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  sound_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), sound_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(open_sound_mixer),   NULL);
   gtk_widget_add_controller(sound_box, GTK_EVENT_CONTROLLER(click_gest));
 
   gtk_box_append(GTK_BOX(root_box), sound_box);

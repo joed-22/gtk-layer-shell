@@ -81,4 +81,18 @@ window {
     opacity: 0.35;
 }
 
+/* Right module hover effects */
+.box-module {
+    padding: 0 0.3em;
+    border-radius: 6px;
+    transition: background-color 150ms ease;
+}
+
+.box-module:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.box-module.module-pressed {
+    background-color: rgba(255, 255, 255, 0.2);
+}
 

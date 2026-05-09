@@ -34,7 +34,9 @@ int setup_bt(GtkWidget *root_box){
   GtkWidget *bt_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
 
   GtkGesture* click_gest = gtk_gesture_click_new();
-  g_signal_connect(click_gest, "released", G_CALLBACK(open_bt_manager), NULL);
+  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  bt_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), bt_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(open_bt_manager),    NULL);
   gtk_widget_add_controller(bt_box, GTK_EVENT_CONTROLLER(click_gest));
 
   gtk_box_append(GTK_BOX(root_box), bt_box);

@@ -1,6 +1,7 @@
 #include "battery.h"
 #include "glib.h"
 #include "gtk/gtk.h"
+#include "../../app.h"
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
@@ -148,6 +149,11 @@ int setup_battery(GtkWidget *root_box) {
   BatteryWidget *bw = g_new(BatteryWidget, 1);
   bw->label = battery_label;
   bw->icon  = battery_icon;
+
+  GtkGesture *click_gest = gtk_gesture_click_new();
+  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  box_battery);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), box_battery);
+  gtk_widget_add_controller(box_battery, GTK_EVENT_CONTROLLER(click_gest));
 
   int timeout_id = g_timeout_add_seconds(1, update_battery, bw);
   update_battery(bw);
