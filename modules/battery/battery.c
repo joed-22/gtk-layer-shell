@@ -108,6 +108,10 @@ static int get_battery_status() {
   return 0;
 }
 
+static void open_power_stats(GtkButton* self, gpointer user_data) {
+  g_spawn_command_line_async("gnome-power-statistics", NULL);
+}
+
 gboolean update_battery(gpointer user_data) {
   BatteryWidget *w = user_data;
   GtkWidget *label = w->label;
@@ -153,6 +157,7 @@ int setup_battery(GtkWidget *root_box) {
   GtkGesture *click_gest = gtk_gesture_click_new();
   g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  box_battery);
   g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), box_battery);
+  g_signal_connect(click_gest, "released", G_CALLBACK(open_power_stats), NULL);
   gtk_widget_add_controller(box_battery, GTK_EVENT_CONTROLLER(click_gest));
 
   int timeout_id = g_timeout_add_seconds(1, update_battery, bw);
