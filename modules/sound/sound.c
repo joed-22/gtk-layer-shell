@@ -8,7 +8,12 @@
 
 #define WP_OUTPUT_OFFSET 7
 
-static int get_sound_volume() {
+static struct {
+  float volume;
+  gboolean muted;
+} ctx = {0};
+
+static float get_sound_volume() {
   char wpctl_output[32];
 
   FILE *fp = popen("wpctl get-volume @DEFAULT_AUDIO_SINK@", "r");
@@ -20,23 +25,35 @@ static int get_sound_volume() {
 
   float vol = 0.0f;
   sscanf(wpctl_output, "Volume: %f", &vol);
-  int percent = (int)(vol * 100);
 
-  // "Volume: 0.75" [MUTED]   -- when muted. so return negative value so we know
-  return (strstr(wpctl_output, "MUTED")) ? -percent : percent;
+  // ex output: "Volume: 0.75"   or    "[MUTED]"   -- when muted. return negative value so we know
+  return (strstr(wpctl_output, "MUTED")) ? -vol : vol;
 }
 
-static int change_volume(int change) {
+static int change_volume(float change) {
   // wpctl set-volume @DEFAULT_SINK@ 5%+
-  char *direction;
-  if (change > 0) {
-    direction = "+";
-  } else {
-    direction = "-";
-    change = -change;
+
+  // char *direction;
+  // if (change > 0) {
+  //   direction = "+";
+  // } else {
+  //   direction = "-";
+  //   change = -change;
+  // }
+  
+
+  ctx.volume += change;
+
+  if (ctx.volume > 1.0) {
+    ctx.volume = 1.0;
   }
+
+  if (ctx.volume < 0.0) {
+    ctx.volume = 0.0;
+  }
+
   char cmd[64];
-  snprintf(cmd, sizeof(cmd), "wpctl set-volume @DEFAULT_AUDIO_SINK@ %d%%%s", change, direction);
+  snprintf(cmd, sizeof(cmd), "wpctl set-volume @DEFAULT_AUDIO_SINK@ %f", ctx.volume);
   GError *error = NULL;
   g_spawn_command_line_async(cmd, &error);
   if (error) {
@@ -48,9 +65,9 @@ static int change_volume(int change) {
 
 gboolean sound_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble dy, gpointer data) {
   if (dy > 0) {
-    change_volume(-5);
+    change_volume(-0.05);
   } else if (dy < 0) {
-    change_volume(5);
+    change_volume(0.05);
   }
 
   return GDK_EVENT_PROPAGATE;
@@ -58,7 +75,7 @@ gboolean sound_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble 
 
 gboolean update_sound(gpointer user_data) {
   GtkWidget *label = GTK_WIDGET(user_data);
-  int volume = get_sound_volume();
+  float volume = get_sound_volume();
   // if (volume == 0) {
   //   symbol = "";
   // } else if (volume < 0) {
@@ -71,7 +88,10 @@ gboolean update_sound(gpointer user_data) {
   // }
 
   gchar volume_str[32];
-  snprintf(volume_str, sizeof(volume_str), "%d", volume);
+  int volume_percent = (int)(volume*100);
+  snprintf(volume_str, sizeof(volume_str), "%d", volume_percent);
+
+  ctx.volume = volume;
 
   gtk_label_set_text(GTK_LABEL(label), volume_str);
 
@@ -104,7 +124,7 @@ int setup_sound(GtkWidget *root_box) {
   gtk_widget_add_css_class(sound_label, "sound-label");
   gtk_box_append(GTK_BOX(sound_box), sound_label);
 
-  int timeout_id = g_timeout_add(500, update_sound, sound_label);
+  int timeout_id = g_timeout_add(250, update_sound, sound_label);
   update_sound(sound_label);
 
   GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
