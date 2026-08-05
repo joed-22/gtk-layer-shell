@@ -38,6 +38,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   // --- root horizontal bar box ---
   GtkWidget *bar_root = gtk_center_box_new();
   gtk_window_set_child(GTK_WINDOW(app_monitor->window), bar_root);
+  gtk_widget_add_css_class(bar_root, "bar-root");
 
   // --- left section ---
   GtkWidget *box_left = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
