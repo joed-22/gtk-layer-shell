@@ -18,6 +18,7 @@
 #include "modules/power/power.h"
 #include "modules/bluetooth/bluetooth.h"
 #include "modules/workspaces/workspaces.h"
+#include "modules/launchers/launchers.h"
 
 App app_ctx = {0};
 Monitor app_monitors[MAX_WINDOWS] = {0};
@@ -53,35 +54,55 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   gtk_center_box_set_start_widget(GTK_CENTER_BOX(bar_root), box_left);
 
+  // --- launcher group ---
+  GtkWidget *box_launchers = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_add_css_class(box_launchers, "bar-group");
+  gtk_widget_add_css_class(box_launchers, "launcher-group");
+  gtk_box_append(GTK_BOX(box_left), box_launchers);
+
+  setup_launchers(box_launchers);
+
+  gtk_box_append(GTK_BOX(box_left), create_separator());
+
+  // --- workspace group ---
+  GtkWidget *box_ws = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_add_css_class(box_ws, "bar-group");
+  gtk_widget_add_css_class(box_ws, "workspace-group");
+  gtk_box_append(GTK_BOX(box_left), box_ws);
+
   // --- workspace buttons 1-9 ---
   for (int i = 1; i < NUM_WORKSPACES; i++) {
     GtkWidget *btn = create_workspace_btn(i);
-    gtk_box_append(GTK_BOX(box_left), btn);
+    gtk_box_append(GTK_BOX(box_ws), btn);
 
     app_monitor->workspace_buttons[i] = btn;
   }
 
   // Add workspace 0 / 10 in hyprland at the end
   GtkWidget *btn = create_workspace_btn(0);
-  gtk_box_append(GTK_BOX(box_left), btn);
+  gtk_box_append(GTK_BOX(box_ws), btn);
   gtk_widget_add_css_class(btn, "workspace-btn-laptop");
   app_monitor->workspace_buttons[0] = btn;
 
-  // New workspace button
-  GtkWidget *add_btn = gtk_button_new_with_label("󰐕");
-  gtk_button_set_can_shrink(GTK_BUTTON(add_btn), TRUE);
-  gtk_widget_set_focusable(add_btn, FALSE);
-  gtk_widget_set_visible(add_btn, TRUE);
-  gtk_widget_set_valign(add_btn, GTK_ALIGN_END);
-  gtk_widget_add_css_class(add_btn, "workspace-add-btn");
-
-  g_signal_connect(add_btn, "clicked", G_CALLBACK(add_workspace), NULL);
-  gtk_box_append(GTK_BOX(box_left), add_btn);
+  // New workspace button 
+  // TODO commented out for now
+  // GtkWidget *add_btn = gtk_button_new_with_label("󰐕");
+  // gtk_button_set_can_shrink(GTK_BUTTON(add_btn), TRUE);
+  // gtk_widget_set_focusable(add_btn, FALSE);
+  // gtk_widget_set_visible(add_btn, TRUE);
+  // gtk_widget_set_valign(add_btn, GTK_ALIGN_END);
+  // gtk_widget_add_css_class(add_btn, "workspace-add-btn");
+  //
+  // g_signal_connect(add_btn, "clicked", G_CALLBACK(add_workspace), NULL);
+  // gtk_box_append(GTK_BOX(box_ws), add_btn);
 
   // Add scroll func to workspaces box
   GtkEventController *ws_scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
   g_signal_connect(ws_scroll, "scroll", G_CALLBACK(workspace_scroll), NULL);
-  gtk_widget_add_controller(box_left, ws_scroll);
+  gtk_widget_add_controller(box_ws, ws_scroll);
+
+
+  gtk_box_append(GTK_BOX(box_left), create_separator());
 
 
   // --- middle section ---
