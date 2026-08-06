@@ -109,7 +109,6 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   GtkWidget *box_middle = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
   gtk_widget_set_margin_top(box_middle, 3);
   gtk_widget_set_margin_bottom(box_middle, 3);
-  gtk_widget_set_margin_start(box_middle, 3);
   gtk_widget_set_hexpand(box_middle, TRUE);
   gtk_widget_set_halign(GTK_WIDGET(box_middle), GTK_ALIGN_CENTER);
   gtk_widget_add_css_class(box_middle, "box-middle");
