@@ -100,7 +100,7 @@ gboolean update_sound(gpointer user_data) {
 
 
 void open_sound_mixer(GtkButton* self, gpointer user_data) {
-  log_msg("Calling pavucontrol!");
+  log_msg("Calling pavucontrol!\n");
   g_spawn_command_line_async("pavucontrol", NULL);
 }
 

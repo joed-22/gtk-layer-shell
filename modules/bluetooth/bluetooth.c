@@ -26,7 +26,7 @@ gboolean update_bt(gpointer user_data){
 }
 
 void open_bt_manager(GtkButton* self, gpointer user_data) {
-  log_msg("Calling bluetooth manager!");
+  log_msg("Calling bluetooth manager!\n");
   g_spawn_command_line_async("blueman-manager", NULL);
 }
 

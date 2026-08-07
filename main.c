@@ -14,6 +14,7 @@
 #include "app.h"
 #include "modules/clock/clock.h"
 #include "modules/battery/battery.h"
+#include "modules/search/search.h"
 #include "modules/sound/sound.h"
 #include "modules/power/power.h"
 #include "modules/bluetooth/bluetooth.h"
@@ -53,6 +54,16 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_widget_add_css_class(box_left, "box-left");
 
   gtk_center_box_set_start_widget(GTK_CENTER_BOX(bar_root), box_left);
+
+  // --- search ---
+  GtkWidget *box_search = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_add_css_class(box_search, "bar-group");
+  gtk_widget_add_css_class(box_search, "search-group");
+  gtk_box_append(GTK_BOX(box_left), box_search);
+
+  setup_search(box_search);
+
+  gtk_box_append(GTK_BOX(box_left), create_separator());
 
   // --- launcher group ---
   GtkWidget *box_launchers = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
