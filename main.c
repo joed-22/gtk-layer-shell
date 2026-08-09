@@ -230,6 +230,8 @@ void setup_window(GdkMonitor *monitor) {
   gtk_layer_init_for_window(gtk_window);
   gtk_layer_set_monitor(gtk_window, monitor);
   gtk_layer_set_layer(gtk_window, GTK_LAYER_SHELL_LAYER_TOP);
+  // popups (clock calendar) need the surface to be focusable when they open
+  gtk_layer_set_keyboard_mode(gtk_window, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
   gtk_layer_auto_exclusive_zone_enable(gtk_window);
 
   gtk_layer_set_margin(gtk_window, GTK_LAYER_SHELL_EDGE_LEFT, 0);
