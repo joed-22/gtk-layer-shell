@@ -218,6 +218,15 @@ void setup_window(GdkMonitor *monitor) {
   snprintf(app_monitors[free_mon_idx].desc,  sizeof(app_monitors[free_mon_idx].desc), "%s", mon_desc);
   snprintf(app_monitors[free_mon_idx].connector_name,  sizeof(app_monitors[free_mon_idx].connector_name), "%s", con_name);
 
+  // per-monitor css styling 
+  // creates per mon classes ("mon-edp-1", "mon-dp-1", ...)
+  char mon_class[64];
+  snprintf(mon_class, sizeof(mon_class), "mon-%s", con_name);
+  for (char *p = mon_class; *p; p++) {
+    *p = g_ascii_tolower(*p);
+  }
+  gtk_widget_add_css_class(GTK_WIDGET(gtk_window), mon_class);
+
   gtk_layer_init_for_window(gtk_window);
   gtk_layer_set_monitor(gtk_window, monitor);
   gtk_layer_set_layer(gtk_window, GTK_LAYER_SHELL_LAYER_TOP);

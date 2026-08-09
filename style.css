@@ -1,3 +1,5 @@
+@define-color accent #89b4fa;
+
 window {
     font-size: 15px;
     font-family: "IBM Plex Sans", "FiraCode Nerd Font Mono", sans-serif;
@@ -5,9 +7,20 @@ window {
     font-feature-settings: "tnum" 1;
 }
 
+/* laptop: 1920x1200 @ 1.5 leaves only 1280x800 logical, so the bar needs to
+   take a smaller slice of it */
+window.mon-edp-1 {
+    font-size: 13px;
+}
+
+/* 27" 1440p @ 1.0 */
+window.mon-dp-1 {
+    font-size: 16px;
+}
+
 .bar-root {
   background-color: #0a0a0a;
-  box-shadow: inset 0 -1px rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 -1px alpha(@accent, 0.35);
 }
 
 .clock-label {
@@ -17,8 +30,8 @@ window {
 .bar-separator {
     min-width: 1px;
     min-height: 0;
-    margin: 4px 6px;
-    background-color: rgba(255, 255, 255, 0.12);
+    margin: 0.45em 1px;
+    background-color: alpha(@accent, 0.25);
 }
 
 .power-btn,
@@ -48,16 +61,16 @@ window {
 
 .launcher-btn:hover,
 .workspace-btn:hover {
-    background-color: rgba(255, 255, 255, 0.10);
+    background-color: alpha(@accent, 0.18);
 }
 
 .launcher-btn:active,
 .workspace-btn:active {
-    background-color: rgba(255, 255, 255, 0.20);
+    background-color: alpha(@accent, 0.32);
 }
 
 .launcher-icon {
-    -gtk-icon-size: 18px;
+    -gtk-icon-size: 1.2em;
 }
 
 /* flat number, accent underline on the active one (no layout shift: the
@@ -76,13 +89,13 @@ window {
 .workspace-active:hover,
 .workspace-active > *,
 .workspace-active:hover > * {
-    color: #89b4fa;  /* your accent color */
+    color: @accent;
     background-image: none;
 }
 
 .workspace-active,
 .workspace-active:hover {
-    border-bottom: 2px solid #89b4fa;
+    border-bottom: 2px solid @accent;
 }
 
 .workspace-btn-laptop {
@@ -96,18 +109,33 @@ window {
     opacity: 0.35;
 }
 
+.bt-active {
+    color: @accent;
+}
+
+.search_icon {
+    color: @accent;
+}
+
 /* Right module hover effects */
 .box-module {
     padding: 0 0.5em;
     border-radius: 6px;
-    transition: background-color 150ms ease;
+    transition: background-color 150ms ease, color 150ms ease;
 }
 
+/* color inherits down to the module's label + symbolic icon */
 .box-module:hover {
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: alpha(@accent, 0.15);
+    color: @accent;
 }
 
 .box-module.module-pressed {
-    background-color: rgba(255, 255, 255, 0.2);
+    background-color: alpha(@accent, 0.30);
+    color: @accent;
+}
+
+.power-btn:hover {
+    color: @accent;
 }
 
