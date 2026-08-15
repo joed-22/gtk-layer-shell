@@ -149,6 +149,14 @@ window.mon-dp-1 {
     color: @accent;
 }
 
+.wifi-inactive {
+    opacity: 0.35;
+}
+
+.wifi-active {
+    color: @accent;
+}
+
 .search_icon {
     color: @accent;
 }

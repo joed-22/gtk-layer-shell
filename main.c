@@ -18,6 +18,7 @@
 #include "modules/sound/sound.h"
 #include "modules/power/power.h"
 #include "modules/bluetooth/bluetooth.h"
+#include "modules/wifi/wifi.h"
 #include "modules/workspaces/workspaces.h"
 #include "modules/launchers/launchers.h"
 
@@ -156,6 +157,13 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   // Bluetooth
   app_monitor->bt_timeout_id = setup_bt(box_right);
+
+
+  gtk_box_append(GTK_BOX(box_right), create_separator());
+
+
+  // Wifi
+  app_monitor->wifi_timeout_id = setup_wifi(box_right);
 
 
   gtk_box_append(GTK_BOX(box_right), create_separator());
