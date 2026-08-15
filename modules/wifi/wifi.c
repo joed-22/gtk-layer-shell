@@ -60,7 +60,7 @@ gboolean update_wifi(gpointer user_data){
 
 void open_wifi_manager(GtkButton* self, gpointer user_data) {
   log_msg("Calling network manager!\n");
-  g_spawn_command_line_async("gnome-control-center wifi", NULL);
+  g_spawn_command_line_async("ghostty --class=wifi.popup -e wifitui", NULL);
 }
 
 int setup_wifi(GtkWidget *root_box){
