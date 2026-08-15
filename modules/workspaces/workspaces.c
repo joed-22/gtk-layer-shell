@@ -57,6 +57,7 @@ static int hypr_send_cmd(char* cmd, char* resp_buf, int resp_length) {
     return -1;
   }
 
+  log_msg("sending to hypr: %s\n", cmd);
   write(hypr_sock, cmd, strlen(cmd));
 
   int n = read(hypr_sock, resp_buf, resp_length - 1);
@@ -79,7 +80,7 @@ void change_workspace(GtkButton* self, gpointer user_data) {
   }
 
   char cmd[256];
-  snprintf(cmd, sizeof(cmd),"dispatch workspace %d", ws_num);
+  snprintf(cmd, sizeof(cmd), "dispatch hl.dsp.focus({ workspace = %d })", ws_num);
   char response[4096];
   int ret  = hypr_send_cmd(cmd, response, sizeof(response));
 }
@@ -121,7 +122,7 @@ void add_workspace(GtkButton* self, gpointer user_data) {
   }
 
   //Once we find workspace, switch to it
-  snprintf(cmd, sizeof(cmd), "dispatch workspace %d", new_ws);
+  snprintf(cmd, sizeof(cmd), "dispatch hl.dsp.focus({ workspace = %d })", new_ws);
   log_msg("sending cmd %s", cmd);
   write(hypr_sock, cmd, strlen(cmd));
 
