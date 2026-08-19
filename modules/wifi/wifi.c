@@ -81,7 +81,6 @@ int setup_wifi(GtkWidget *root_box){
   gtk_box_append(GTK_BOX(wifi_box), wifi_icon);
 
   int timeout_id = g_timeout_add(3000, update_wifi, wifi_icon);
-  update_wifi(wifi_icon);
 
   return timeout_id;
 }

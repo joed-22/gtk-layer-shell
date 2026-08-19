@@ -38,6 +38,7 @@ static GtkWidget *create_separator() {
 }
 
 static void build_bar(GtkApplication *app, Monitor *app_monitor) {
+  log_msg("building bar...\n");
   // --- root horizontal bar box ---
   GtkWidget *bar_root = gtk_center_box_new();
   gtk_window_set_child(GTK_WINDOW(app_monitor->window), bar_root);
@@ -56,6 +57,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   gtk_center_box_set_start_widget(GTK_CENTER_BOX(bar_root), box_left);
 
+  log_msg("adding search button\n");
   // --- search ---
   GtkWidget *box_search = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_add_css_class(box_search, "bar-group");
@@ -66,6 +68,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   gtk_box_append(GTK_BOX(box_left), create_separator());
 
+  log_msg("adding launchers group\n");
   // --- launcher group ---
   GtkWidget *box_launchers = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_add_css_class(box_launchers, "bar-group");
@@ -76,6 +79,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   gtk_box_append(GTK_BOX(box_left), create_separator());
 
+  log_msg("adding workspace buttons\n");
   // --- workspace group ---
   GtkWidget *box_ws = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_add_css_class(box_ws, "bar-group");
@@ -127,6 +131,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   gtk_center_box_set_center_widget(GTK_CENTER_BOX(bar_root), box_middle);
 
+  log_msg("adding clock\n");
   // --- Clock ---
   app_monitor->clock_timeout_id = setup_clock(box_middle);
  
@@ -148,6 +153,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
+  log_msg("adding sound\n");
   // Sound 
   app_monitor->sound_timeout_id = setup_sound(box_right);
 
@@ -155,6 +161,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
+  log_msg("adding bt\n");
   // Bluetooth
   app_monitor->bt_timeout_id = setup_bt(box_right);
 
@@ -162,6 +169,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
+  log_msg("adding wifi\n");
   // Wifi
   app_monitor->wifi_timeout_id = setup_wifi(box_right);
 
@@ -169,6 +177,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
+  log_msg("adding battery\n");
   // Battery Percentage
   app_monitor->battery_timeout_id = setup_battery(box_right);
 
@@ -176,13 +185,12 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
+  log_msg("adding power\n");
   // Power Menu
   setup_power(box_right);
 
 
   gtk_box_append(GTK_BOX(box_right), create_separator());
-
-
 }
 
 static void on_monitors_changed(GMenuModel* self, gint position, gint removed, gint added, gpointer user_data) {
