@@ -4,12 +4,14 @@
 #include "../../app.h"
 #include "gtk/gtk.h"
 
-gboolean update_bt(gpointer user_data){
-  
+// fires once bluetoothctl subprocess is finished - parse output here
+static void on_bluetoothctl_done(GObject *source, GAsyncResult *res, gpointer user_data) {
   GtkWidget* icon = GTK_WIDGET(user_data);
 
   gchar *out = NULL;
-  g_spawn_command_line_sync("bluetoothctl devices Connected", &out, NULL, NULL, NULL);
+  g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source), res, &out, NULL, NULL);
+  g_object_unref(source);
+
   // log_msg("resp: %s", out);
   gboolean active = out && strlen(g_strstrip(out)) > 0;
   g_free(out);
@@ -21,6 +23,27 @@ gboolean update_bt(gpointer user_data){
     gtk_widget_add_css_class(icon, "bt-inactive");
     gtk_widget_remove_css_class(icon, "bt-active");
   }
+
+  //unref icon that was passed in from update_bt
+  g_object_unref(icon);
+}
+
+gboolean update_bt(gpointer user_data){
+  //spawn new asnyc child process
+  GSubprocess *proc = g_subprocess_new(
+      G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
+      "bluetoothctl", "devices", "Connected", NULL);
+  if (!proc) {
+    return G_SOURCE_CONTINUE;
+  }
+
+  // g_subprocess_comm - communicate with sub process until its done
+  // calls ReadyCallback once ready with result
+    
+  // hold a ref on user_data (icon) so the icon 
+  // outlives the call if its monitor goes away
+  g_subprocess_communicate_utf8_async(proc, NULL, NULL, on_bluetoothctl_done,
+                                      g_object_ref(user_data));
 
   return G_SOURCE_CONTINUE;
 }

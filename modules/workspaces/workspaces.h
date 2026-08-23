@@ -6,6 +6,7 @@
 
 #define MAX_EVENT_NAME 64
 #define MAX_EVENT_DATA 256
+#define MAX_EVENT_LINE 1024
 
 extern int active_workspace;
 

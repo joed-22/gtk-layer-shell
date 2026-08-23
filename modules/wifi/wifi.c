@@ -11,12 +11,12 @@ static const char *signal_icon(int strength) {
   return "network-wireless-signal-weak-symbolic";
 }
 
-gboolean update_wifi(gpointer user_data){
-
+static void on_nmcli_done(GObject *source, GAsyncResult *res, gpointer user_data) {
   GtkWidget* icon = GTK_WIDGET(user_data);
 
   gchar *out = NULL;
-  g_spawn_command_line_sync("nmcli -t -f ACTIVE,SSID,SIGNAL dev wifi", &out, NULL, NULL, NULL);
+  g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source), res, &out, NULL, NULL);
+  g_object_unref(source);
 
   gchar *ssid = NULL;
   int strength = 0;
@@ -54,6 +54,20 @@ gboolean update_wifi(gpointer user_data){
   }
 
   g_free(ssid);
+  g_object_unref(icon);
+}
+
+gboolean update_wifi(gpointer user_data){
+  GSubprocess *proc = g_subprocess_new(
+      G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
+      "nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi", NULL);
+  if (!proc) {
+    return G_SOURCE_CONTINUE;
+  }
+
+  // hold a ref so the icon outlives the call if its monitor goes away
+  g_subprocess_communicate_utf8_async(proc, NULL, NULL, on_nmcli_done,
+                                      g_object_ref(user_data));
 
   return G_SOURCE_CONTINUE;
 }
@@ -81,6 +95,7 @@ int setup_wifi(GtkWidget *root_box){
   gtk_box_append(GTK_BOX(wifi_box), wifi_icon);
 
   int timeout_id = g_timeout_add(3000, update_wifi, wifi_icon);
+  update_wifi(wifi_icon);
 
   return timeout_id;
 }

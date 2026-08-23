@@ -13,16 +13,7 @@ static struct {
   gboolean muted;
 } ctx = {0};
 
-static float get_sound_volume() {
-  char wpctl_output[32];
-
-  FILE *fp = popen("wpctl get-volume @DEFAULT_AUDIO_SINK@", "r");
-  if (fp) {
-    // "Volume: 0.75
-    fgets(wpctl_output, sizeof(wpctl_output), fp);
-    pclose(fp);
-  }
-
+static float parse_sound_volume(const char *wpctl_output) {
   float vol = 0.0f;
   sscanf(wpctl_output, "Volume: %f", &vol);
 
@@ -73,9 +64,21 @@ gboolean sound_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble 
   return GDK_EVENT_PROPAGATE;
 }
 
-gboolean update_sound(gpointer user_data) {
+static void on_wpctl_done(GObject *source, GAsyncResult *res, gpointer user_data) {
   GtkWidget *label = GTK_WIDGET(user_data);
-  float volume = get_sound_volume();
+
+  gchar *out = NULL;
+  g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source), res, &out, NULL, NULL);
+  g_object_unref(source);
+
+  if (!out) {
+    g_object_unref(label);
+    return;
+  }
+
+  // "Volume: 0.75"
+  float volume = parse_sound_volume(out);
+  g_free(out);
   // if (volume == 0) {
   //   symbol = "";
   // } else if (volume < 0) {
@@ -94,6 +97,22 @@ gboolean update_sound(gpointer user_data) {
   ctx.volume = volume;
 
   gtk_label_set_text(GTK_LABEL(label), volume_str);
+
+  g_object_unref(label);
+}
+
+gboolean update_sound(gpointer user_data) {
+  // spawn async child proc
+  GSubprocess *proc = g_subprocess_new(
+      G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
+      "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", NULL);
+  if (!proc) {
+    return G_SOURCE_CONTINUE;
+  }
+
+  // hold a ref so the label (user_data) outlives the call if its monitor goes away
+  g_subprocess_communicate_utf8_async(proc, NULL, NULL, on_wpctl_done,
+                                      g_object_ref(user_data));
 
   return G_SOURCE_CONTINUE;
 }

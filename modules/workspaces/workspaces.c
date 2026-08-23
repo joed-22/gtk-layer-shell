@@ -143,6 +143,7 @@ static gboolean ui_destroy_monitor(gpointer data) {
   g_source_remove(mon->clock_timeout_id);
   g_source_remove(mon->sound_timeout_id);
   g_source_remove(mon->bt_timeout_id);
+  g_source_remove(mon->wifi_timeout_id);
   gtk_window_destroy(GTK_WINDOW(mon->window));
   memset(mon, 0, sizeof(Monitor));
   return G_SOURCE_REMOVE;
@@ -199,7 +200,7 @@ static int handle_workspace_change(Event ev) {
     return -1;
   }
   int ws_num = atoi(ev.data[0]);
-  g_idle_add(ui_update_active_workspace, GINT_TO_POINTER(ws_num));
+  g_idle_add_full(G_PRIORITY_HIGH_IDLE, ui_update_active_workspace, GINT_TO_POINTER(ws_num), NULL);
   
   return 0;
 }
@@ -210,7 +211,7 @@ static int handle_focus_change(Event ev) {
     return -1;
   }
   int ws_num = atoi(ev.data[1]);
-  g_idle_add(ui_update_active_workspace, GINT_TO_POINTER(ws_num));
+  g_idle_add_full(G_PRIORITY_HIGH_IDLE, ui_update_active_workspace, GINT_TO_POINTER(ws_num), NULL);
   
   return 0;
 }
@@ -221,7 +222,7 @@ static int handle_create_ws(Event ev) {
     return -1;
   }
   int ws_num = atoi(ev.data[0]);
-  g_idle_add(ui_show_workspace, GINT_TO_POINTER(ws_num));
+  g_idle_add_full(G_PRIORITY_HIGH_IDLE, ui_show_workspace, GINT_TO_POINTER(ws_num), NULL);
 
   return 0;
 }
@@ -233,7 +234,7 @@ static int handle_destroy_ws(Event ev) {
     return -1;
   }
   int ws_num = atoi(ev.data[0]);
-  g_idle_add(ui_hide_workspace, GINT_TO_POINTER(ws_num));
+  g_idle_add_full(G_PRIORITY_HIGH_IDLE, ui_hide_workspace, GINT_TO_POINTER(ws_num), NULL);
 
   return 0;
 }
@@ -262,7 +263,7 @@ static int handle_add_mon(Event ev) {
     return -1;
   }
 
-  g_idle_add(ui_add_monitor, mon);
+  g_idle_add_full(G_PRIORITY_HIGH_IDLE, ui_add_monitor, mon, NULL);
 
   return 0;
 }
@@ -279,7 +280,7 @@ static int handle_destroy_mon(Event ev) {
     log_msg("Checking mon %s with %s\n", mon_name, app_monitors[i].connector_name);
     if (app_monitors[i].active && strcmp(mon_name, app_monitors[i].connector_name) == 0) {
       log_msg("Destroying window for monitor %s!\n", mon_name);
-      g_idle_add(ui_destroy_monitor, &app_monitors[i]);
+      g_idle_add_full(G_PRIORITY_HIGH_IDLE, ui_destroy_monitor, &app_monitors[i], NULL);
       break;
     }
   }
@@ -309,7 +310,7 @@ static Event event_msg_parse(char* event_msg) {
 
   char *token = strtok(data, ",");
 
-  while (token != NULL) {
+  while (token != NULL && data_count < MAX_EVENT_DATA) {
     event.data[data_count++] = token;
     token = strtok(NULL, ",");
   }
@@ -354,6 +355,9 @@ gpointer hypr_event_listener(gpointer data) {
 
   bool listen = true;
 
+  char event_msg_full[MAX_EVENT_LINE];
+  size_t ev_msg_idx = 0;
+
   while (listen) {
     char msg[4096];
     int n = read(hypr_sock, msg, sizeof(msg) - 1);
@@ -363,21 +367,23 @@ gpointer hypr_event_listener(gpointer data) {
       log_msg("--\nMessage from hypr:\n%s\n--\n", msg);
 
       //String copy line by line to get each event message then parse into Event type
-      char event_msg_full[256]; //?? sizing for strings
-      int ev_msg_idx = 0;
-      for(int i = 0; i <= n; i++) {
-        if (msg[i] == '\n') {
+      for(int i = 0; i < n; i++) {
+        if (msg[i] == '\n') { //End of ev - parse then handle
           event_msg_full[ev_msg_idx] = '\0';
           Event ev = event_msg_parse(event_msg_full);
           int ret = handle_event(ev);
 
-          memset(event_msg_full, 0, sizeof(event_msg_full)); 
           ev_msg_idx = 0;
           continue;
         }
-        event_msg_full[ev_msg_idx++] = msg[i];
+
+        // Populate event_msg_full from msg
+        if (ev_msg_idx < sizeof(event_msg_full) - 1) {
+          event_msg_full[ev_msg_idx++] = msg[i];
+        }
       }
     } else {
+      ev_msg_idx = 0; // stream restarts, drop whatever was half-read
       log_msg("Socket connection closed or error (returned: %d). Attempting to reconnect ...\n", n);
       close(hypr_sock);
       g_usleep(1000000); // 1 sec
