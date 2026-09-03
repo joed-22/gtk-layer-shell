@@ -171,7 +171,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   log_msg("adding wifi\n");
   // Wifi
-  app_monitor->wifi_timeout_id = setup_wifi(box_right);
+  setup_wifi(box_right);
 
 
   gtk_box_append(GTK_BOX(box_right), create_separator());

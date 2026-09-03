@@ -143,7 +143,6 @@ static gboolean ui_destroy_monitor(gpointer data) {
   g_source_remove(mon->clock_timeout_id);
   g_source_remove(mon->sound_timeout_id);
   g_source_remove(mon->bt_timeout_id);
-  g_source_remove(mon->wifi_timeout_id);
   gtk_window_destroy(GTK_WINDOW(mon->window));
   memset(mon, 0, sizeof(Monitor));
   return G_SOURCE_REMOVE;
