@@ -221,12 +221,17 @@ void setup_window(GdkMonitor *monitor) {
   log_msg("Monitor: %s - %s\n\n", mon_desc, con_name);
 
   // find un-active free monitor slot in array
-  int free_mon_idx;
+  int free_mon_idx = -1;
   for (int i = 0; i < MAX_WINDOWS; i++) {
     if (!app_monitors[i].active) {
       free_mon_idx = i;
       break;
     } 
+  }
+  if (free_mon_idx < 0) {
+    log_msg("No free monitor slot (MAX_WINDOWS=%d), skipping %s\n", MAX_WINDOWS, con_name);
+    gtk_window_destroy(gtk_window);
+    return;
   }
 
   app_monitors[free_mon_idx].active = 1;

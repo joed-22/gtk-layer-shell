@@ -17,10 +17,11 @@ static const char *signal_icon(int strength) {
   if (strength >= 25) return "network-wireless-signal-ok-symbolic";
   return "network-wireless-signal-weak-symbolic";
 }
-static void update_icon(GtkWidget *icon, gboolean isActive, int signal_strength) {
+
+static void update_icon(GtkWidget *icon, gboolean isActive, int signal_strength, const char *ssid) {
   if (isActive) {
     gtk_image_set_from_icon_name(GTK_IMAGE(icon), signal_icon(signal_strength));
-    gtk_widget_set_tooltip_text(icon, "ssid");
+    gtk_widget_set_tooltip_text(icon, ssid ? ssid : "Connected");
     gtk_widget_add_css_class(icon, "wifi-active");
     gtk_widget_remove_css_class(icon, "wifi-inactive");
   } else {
@@ -32,22 +33,44 @@ static void update_icon(GtkWidget *icon, gboolean isActive, int signal_strength)
 }
 
 /* AP Signals */
+static char *ap_ssid(NMAccessPoint *ap) {
+  GBytes *raw = nm_access_point_get_ssid(ap);
+  return raw ? nm_utils_ssid_to_utf8(g_bytes_get_data(raw, NULL), g_bytes_get_size(raw)) : NULL;
+}
+
 static void on_ap_strength_changed(NMAccessPoint *ap, GParamSpec *pspec, gpointer user_data)
 {
     GtkWidget *icon = GTK_WIDGET(user_data);
-    update_icon(icon, true, nm_access_point_get_strength(ap));
+    char *ssid = ap_ssid(ap);
+    update_icon(icon, true, nm_access_point_get_strength(ap), ssid);
+    g_free(ssid);
 }
 
 static void watch_active_ap(NMDeviceWifi *wifi_device, GtkWidget *icon)
 {
+    static NMAccessPoint *watched;  // AP we already hold a handler on
     NMAccessPoint *ap = nm_device_wifi_get_active_access_point(wifi_device);
-    if (!ap) {
-        update_icon(icon, false, 0);  // not connected to any AP
+
+    // NM keeps old AP objects alive and still updating their strength while the
+    // BSS stays visible, so a leftover handler would repaint with the wrong network
+    if (watched && watched != ap) {
+        g_signal_handlers_disconnect_by_func(watched, G_CALLBACK(on_ap_strength_changed), icon);
+        watched = NULL;
+    }
+
+    if (!ap || nm_device_get_state(NM_DEVICE(wifi_device)) != NM_DEVICE_STATE_ACTIVATED) {
+        update_icon(icon, false, 0, NULL);  // not connected to any AP
         return;
     }
 
-    update_icon(icon, true, nm_access_point_get_strength(ap));
-    g_signal_connect(ap, "notify::strength", G_CALLBACK(on_ap_strength_changed), icon);
+    char *ssid = ap_ssid(ap);
+    update_icon(icon, true, nm_access_point_get_strength(ap), ssid);
+    g_free(ssid);
+
+    if (watched != ap) {
+        g_signal_connect(ap, "notify::strength", G_CALLBACK(on_ap_strength_changed), icon);
+        watched = ap;
+    }
 }
 
 static void on_active_ap_changed(NMDeviceWifi *wifi_device, GParamSpec *pspec, gpointer user_data)
@@ -56,15 +79,15 @@ static void on_active_ap_changed(NMDeviceWifi *wifi_device, GParamSpec *pspec, g
 }
 
 /* NM Client Signals */
+static NMDeviceWifi *wifi_dev;  // set in setup_nm_client
+
 static void on_nm_state_changed(NMClient *client, GParamSpec *pspec, gpointer user_data){
-  NMState state = nm_client_get_state(client);
   GtkWidget* icon = GTK_WIDGET(user_data);
 
-  gboolean active = (state == NM_STATE_CONNECTED_GLOBAL ||
-                          state == NM_STATE_CONNECTED_SITE ||
-                          state == NM_STATE_CONNECTED_LOCAL);
-
-  update_icon(icon, active, 100);
+  // nm_client_get_state() is machine-wide: ethernet or wg0 being up would light
+  // the wifi icon. Ask the wifi device, and read the real strength off its AP.
+  if (wifi_dev) watch_active_ap(wifi_dev, icon);
+  else          update_icon(icon, false, 0, NULL);
 }
 
 NMClient *setup_nm_client(GtkWidget *icon) {
@@ -85,6 +108,7 @@ NMClient *setup_nm_client(GtkWidget *icon) {
     NMDevice *device = g_ptr_array_index(devices, i);
     if (NM_IS_DEVICE_WIFI(device)) {
       NMDeviceWifi *wifi = NM_DEVICE_WIFI(device);
+      wifi_dev = wifi;
       watch_active_ap(wifi, icon);  // subscribes to the current AP's "notify::strength"
       g_signal_connect(wifi, "notify::active-access-point", //watch for AP changes to re-sub when needed
                         G_CALLBACK(on_active_ap_changed), icon);
