@@ -92,6 +92,9 @@ static void on_wpctl_done(GObject *source, GAsyncResult *res, gpointer user_data
 
   gchar volume_str[32];
   int volume_percent = (int)(volume*100);
+  if (volume_percent < 0) {
+    volume_percent = 0;
+  }
   snprintf(volume_str, sizeof(volume_str), "%d", volume_percent);
 
   ctx.volume = volume;
