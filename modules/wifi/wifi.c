@@ -48,13 +48,16 @@ static void on_ap_strength_changed(NMAccessPoint *ap, GParamSpec *pspec, gpointe
 
 static void watch_active_ap(NMDeviceWifi *wifi_device, GtkWidget *icon)
 {
-    static NMAccessPoint *watched;  // AP we already hold a handler on
+    // the AP this icon already holds a handler on. Stored per icon (one per bar), with a ref
+    // so the pointer stays valid until we disconnect from it.
+    NMAccessPoint *watched = g_object_get_data(G_OBJECT(icon), "watched-ap");
     NMAccessPoint *ap = nm_device_wifi_get_active_access_point(wifi_device);
 
     // NM keeps old AP objects alive and still updating their strength while the
     // BSS stays visible, so a leftover handler would repaint with the wrong network
     if (watched && watched != ap) {
         g_signal_handlers_disconnect_by_func(watched, G_CALLBACK(on_ap_strength_changed), icon);
+        g_object_set_data(G_OBJECT(icon), "watched-ap", NULL);  // drops the ref
         watched = NULL;
     }
 
@@ -68,8 +71,9 @@ static void watch_active_ap(NMDeviceWifi *wifi_device, GtkWidget *icon)
     g_free(ssid);
 
     if (watched != ap) {
-        g_signal_connect(ap, "notify::strength", G_CALLBACK(on_ap_strength_changed), icon);
-        watched = ap;
+        // _object variant: auto-disconnects when icon is destroyed
+        g_signal_connect_object(ap, "notify::strength", G_CALLBACK(on_ap_strength_changed), icon, 0);
+        g_object_set_data_full(G_OBJECT(icon), "watched-ap", g_object_ref(ap), g_object_unref);
     }
 }
 
@@ -100,7 +104,7 @@ NMClient *setup_nm_client(GtkWidget *icon) {
   }
 
   // Fires on any overall state transition, including connected <-> disconnected
-  g_signal_connect(client, "notify::state", G_CALLBACK(on_nm_state_changed), icon);
+  g_signal_connect_object(client, "notify::state", G_CALLBACK(on_nm_state_changed), icon, 0);
 
   // Wi-Fi signal strength, if a Wi-Fi device exists
   const GPtrArray *devices = nm_client_get_devices(client);
@@ -110,8 +114,8 @@ NMClient *setup_nm_client(GtkWidget *icon) {
       NMDeviceWifi *wifi = NM_DEVICE_WIFI(device);
       wifi_dev = wifi;
       watch_active_ap(wifi, icon);  // subscribes to the current AP's "notify::strength"
-      g_signal_connect(wifi, "notify::active-access-point", //watch for AP changes to re-sub when needed
-                        G_CALLBACK(on_active_ap_changed), icon);
+      g_signal_connect_object(wifi, "notify::active-access-point", //watch for AP changes to re-sub when needed
+                              G_CALLBACK(on_active_ap_changed), icon, 0);
       break;
     }
   }
