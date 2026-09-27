@@ -97,7 +97,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   // Add workspace 0 / 10 in hyprland at the end
   GtkWidget *btn = create_workspace_btn(0);
   gtk_box_append(GTK_BOX(box_ws), btn);
-  gtk_widget_add_css_class(btn, "workspace-btn-laptop");
+  gtk_widget_add_css_class(btn, "workspace-btn");
   app_monitor->workspace_buttons[0] = btn;
 
   // New workspace button 

@@ -134,13 +134,6 @@ window.mon-dp-1 {
     border-bottom: 2px solid @accent;
 }
 
-.workspace-btn-laptop {
-    margin-top: 0.4em;
-    margin-bottom: 0.0em;
-    padding: 0 0.3em;
-    font-size: 0.8em;
-}
-
 .bt-inactive {
     opacity: 0.35;
 }
