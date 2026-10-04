@@ -6,11 +6,12 @@
 #define WLOGOUT_PER_ROW      3
 #define WLOGOUT_CELL         160
 
-void power_menu(GtkButton* self, gpointer user_data) {
+void power_menu(GtkGestureClick *g, int n, double x, double y, gpointer widget) {
+  (void)g; (void)n; (void)x; (void)y;
   GError *error = NULL;
 
   int mon_w = 1280, mon_h = 800;
-  GtkNative *native = gtk_widget_get_native(GTK_WIDGET(self));
+  GtkNative *native = gtk_widget_get_native(GTK_WIDGET(widget));
   GdkSurface *surface = native ? gtk_native_get_surface(native) : NULL;
   GdkMonitor *monitor = surface
     ? gdk_display_get_monitor_at_surface(app_ctx.gdk_display, surface)
@@ -48,14 +49,20 @@ void power_menu(GtkButton* self, gpointer user_data) {
 
 
 int setup_power(GtkWidget *root_box) {
-  GtkWidget *power_btn = gtk_button_new_with_label("󰐥");
-  gtk_button_set_can_shrink(GTK_BUTTON(power_btn), TRUE);
-  gtk_widget_set_focusable(power_btn, FALSE);
-  gtk_widget_add_css_class(power_btn, "power-btn");
+  GtkWidget *power_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
 
-  g_signal_connect(power_btn, "clicked", G_CALLBACK(power_menu), NULL);
+  GtkGesture* click_gest = gtk_gesture_click_new();
+  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  power_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), power_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(power_menu),         power_box);
+  gtk_widget_add_controller(power_box, GTK_EVENT_CONTROLLER(click_gest));
 
-  gtk_box_append(GTK_BOX(root_box), power_btn);
+  gtk_box_append(GTK_BOX(root_box), power_box);
+  gtk_widget_add_css_class(power_box, "box-module");
+
+  GtkWidget *power_icon = gtk_image_new_from_icon_name("system-shutdown-symbolic");
+  gtk_image_set_pixel_size(GTK_IMAGE(power_icon), 14);
+  gtk_box_append(GTK_BOX(power_box), power_icon);
 
   return 0;
 }

@@ -19,7 +19,7 @@ void setup_search(GtkWidget *root_box) {
   gtk_widget_add_css_class(search_box, "box-module");
 
   GtkWidget *search_icon = gtk_image_new_from_icon_name("system-search-symbolic");
-  gtk_image_set_pixel_size(GTK_IMAGE(search_icon), 16);
+  gtk_image_set_pixel_size(GTK_IMAGE(search_icon), 14);
   gtk_widget_add_css_class(search_icon, "search_icon");
   gtk_box_append(GTK_BOX(search_box), search_icon);
 }

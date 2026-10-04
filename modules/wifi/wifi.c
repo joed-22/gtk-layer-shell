@@ -136,7 +136,7 @@ void setup_wifi(GtkWidget *root_box){
   gtk_widget_add_css_class(wifi_box, "box-module");
 
   GtkWidget *wifi_icon = gtk_image_new_from_icon_name("network-wireless-offline-symbolic");
-  gtk_image_set_pixel_size(GTK_IMAGE(wifi_icon), 16);
+  gtk_image_set_pixel_size(GTK_IMAGE(wifi_icon), 14);
   gtk_widget_add_css_class(wifi_icon, "wifi_icon");
   gtk_box_append(GTK_BOX(wifi_box), wifi_icon);
 

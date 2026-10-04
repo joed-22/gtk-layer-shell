@@ -150,7 +150,7 @@ int setup_sound(GtkWidget *root_box) {
   update_sound(sound_label);
 
   GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
-  gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 16);
+  gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 14);
   gtk_widget_add_css_class(sound_icon, "sound-icon");
   gtk_box_append(GTK_BOX(sound_box), sound_icon);
 

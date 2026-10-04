@@ -66,7 +66,7 @@ int setup_bt(GtkWidget *root_box){
   gtk_widget_add_css_class(bt_box, "box-module");
 
   GtkWidget *bt_icon = gtk_image_new_from_icon_name("bluetooth-active-symbolic");
-  gtk_image_set_pixel_size(GTK_IMAGE(bt_icon), 16);
+  gtk_image_set_pixel_size(GTK_IMAGE(bt_icon), 14);
   gtk_widget_add_css_class(bt_icon, "bt_icon");
   gtk_box_append(GTK_BOX(bt_box), bt_icon);
 

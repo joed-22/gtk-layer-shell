@@ -146,7 +146,7 @@ int setup_battery(GtkWidget *root_box) {
   gtk_box_append(GTK_BOX(box_battery), battery_label);
 
   GtkWidget *battery_icon = gtk_image_new_from_icon_name("battery-level-100-symbolic");
-  gtk_image_set_pixel_size(GTK_IMAGE(battery_icon), 16);
+  gtk_image_set_pixel_size(GTK_IMAGE(battery_icon), 14);
   gtk_widget_add_css_class(battery_icon, "battery-icon");
   gtk_box_append(GTK_BOX(box_battery), battery_icon);
 

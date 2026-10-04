@@ -31,12 +31,6 @@ static void signal_handler(int sig) {
   exit(sig + 128);
 }
 
-static GtkWidget *create_separator() {
-    GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
-    gtk_widget_add_css_class(sep, "bar-separator");
-    return sep;
-}
-
 static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   log_msg("building bar...\n");
   // --- root horizontal bar box ---
@@ -66,8 +60,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
 
   setup_search(box_search);
 
-  gtk_box_append(GTK_BOX(box_left), create_separator());
-
+#if 0
   log_msg("adding launchers group\n");
   // --- launcher group ---
   GtkWidget *box_launchers = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -76,8 +69,7 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_box_append(GTK_BOX(box_left), box_launchers);
 
   setup_launchers(box_launchers);
-
-  gtk_box_append(GTK_BOX(box_left), create_separator());
+#endif
 
   log_msg("adding workspace buttons\n");
   // --- workspace group ---
@@ -118,9 +110,6 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_widget_add_controller(box_ws, ws_scroll);
 
 
-  gtk_box_append(GTK_BOX(box_left), create_separator());
-
-
   // --- middle section ---
   GtkWidget *box_middle = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
   gtk_widget_set_margin_top(box_middle, 3);
@@ -150,15 +139,9 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   gtk_center_box_set_end_widget(GTK_CENTER_BOX(bar_root), box_right);
 
 
-  gtk_box_append(GTK_BOX(box_right), create_separator());
-
-
   log_msg("adding sound\n");
   // Sound 
   app_monitor->sound_timeout_id = setup_sound(box_right);
-
-
-  gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
   log_msg("adding bt\n");
@@ -166,15 +149,9 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   app_monitor->bt_timeout_id = setup_bt(box_right);
 
 
-  gtk_box_append(GTK_BOX(box_right), create_separator());
-
-
   log_msg("adding wifi\n");
   // Wifi
   setup_wifi(box_right);
-
-
-  gtk_box_append(GTK_BOX(box_right), create_separator());
 
 
   log_msg("adding battery\n");
@@ -182,15 +159,9 @@ static void build_bar(GtkApplication *app, Monitor *app_monitor) {
   app_monitor->battery_timeout_id = setup_battery(box_right);
 
 
-  gtk_box_append(GTK_BOX(box_right), create_separator());
-
-
   log_msg("adding power\n");
   // Power Menu
   setup_power(box_right);
-
-
-  gtk_box_append(GTK_BOX(box_right), create_separator());
 }
 
 static void on_monitors_changed(GMenuModel* self, gint position, gint removed, gint added, gpointer user_data) {
