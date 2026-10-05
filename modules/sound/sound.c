@@ -142,17 +142,18 @@ int setup_sound(GtkWidget *root_box) {
   GtkEventController *scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
   g_signal_connect(scroll, "scroll", G_CALLBACK(sound_scroll), NULL);
   gtk_widget_add_controller(sound_box, scroll);
+
+  GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
+  gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 14);
+  gtk_widget_add_css_class(sound_icon, "sound-icon");
+  gtk_box_append(GTK_BOX(sound_box), sound_icon);
+
   GtkWidget *sound_label = gtk_label_new("0");
   gtk_widget_add_css_class(sound_label, "sound-label");
   gtk_box_append(GTK_BOX(sound_box), sound_label);
 
   int timeout_id = g_timeout_add(250, update_sound, sound_label);
   update_sound(sound_label);
-
-  GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
-  gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 14);
-  gtk_widget_add_css_class(sound_icon, "sound-icon");
-  gtk_box_append(GTK_BOX(sound_box), sound_icon);
 
   return timeout_id;
 }

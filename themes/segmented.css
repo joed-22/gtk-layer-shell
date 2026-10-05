@@ -205,12 +205,17 @@ window.mon-dp-1 {
 .sound-label,
 .battery-label {
     color: alpha(white, 0.6);
-    font-size: 0.9em;
+    font-size: 0.8em;
 }
 
 /* modules sit closer together in the tray */
 .box-right .box-module {
     padding: 0 0.35em;
+}
+
+/* sound ends in its number now, which already leaves room before bluetooth */
+.box-right > .box-module:first-child {
+    padding-right: 0.15em;
 }
 
 /* one color for every icon: white, dimmed when off; blue only on hover

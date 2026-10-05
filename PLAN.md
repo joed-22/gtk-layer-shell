@@ -56,6 +56,54 @@ they run invisibly. Wanted: show them in top-bar. Means implementing a StatusNot
 (org.kde.StatusNotifierWatcher over D-Bus; menus via com.canonical.dbusmenu). Until then they're
 kept running on purpose (`systemctl --user list-units 'app-*@autostart*'`); to silence one:
 `systemctl --user mask app-<name>@autostart.service`.
+Decided 2026-10-04: own popovers instead (section 6), no tray. Keep the applets running anyway:
+nm-applet is NetworkManager's password agent (6.5 relies on it), blueman-applet the pairing agent.
+
+## 6. Tray popovers
+Left click a module → small popover under it; right click → today's app (pavucontrol,
+blueman-manager, wifitui, gnome-power-statistics). Look: same as the clock popover (dark, thin
+accent border). Closes on click outside / Esc; opening one closes the other (GtkPopover autohide).
+No new libraries: pactl (JSON), D-Bus via GDBus (BlueZ, UPower), libnm, cairo (comes with GTK4).
+Start each popover as "refresh when opened"; live updates later (fits with section 1).
+
+- [ ] 6.0 Groundwork
+      - click routing: the module gesture listens to every button (`gtk_gesture_single_set_button(g, 0)`),
+        handler checks `gtk_gesture_single_get_current_button()`: 1 → popover, 3 → app.
+        Shared helper in app.h next to `on_module_pressed`.
+      - popover helper: `GtkPopover` parented to the module box (`gtk_widget_set_parent`), no arrow,
+        css class `tray-popover` (reuse the `.clock-popover` rules). Unparent it when the box is
+        destroyed or GTK warns. Layer keyboard mode is already ON_DEMAND, so Esc works.
+- [ ] 6.1 Battery — charge chart, last 48 h (read-only, easiest: learn popover + drawing here)
+      - data: UPower `org.freedesktop.UPower.Device.GetHistory("charge", 172800, 0)` on
+        `/org/freedesktop/UPower/devices/battery_BAT0` → `a(udu)` = (unix time, %, state);
+        state 1 = charging, 2 = discharging. Tested 2026-10-04: returns data.
+      - draw: `GtkDrawingArea` + cairo, ~320×120. Line of %, x = time, y = 0–100,
+        shade charging stretches in accent. Maybe a 24 h / 48 h toggle.
+- [ ] 6.2 Sound — popover with two tabs (`GtkStack` + `GtkStackSwitcher`); Devices tab first
+      - list: `pactl -f json list sinks` (async `GSubprocess`, like bluetooth's `bluetoothctl`)
+        → per output: radio for default + `description` + `GtkScale` for volume.
+      - set: `pactl set-sink-volume <name> <n>%`, `pactl set-default-sink <name>`;
+        current default from `pactl get-default-sink`.
+- [ ] 6.3 Sound — Applications tab
+      - list: `pactl -f json list sink-inputs` → `properties["application.name"]` + volume slider.
+      - set: `pactl set-sink-input-volume <index> <n>%`. Empty state: "Nothing playing".
+- [ ] 6.4 Bluetooth — paired devices + connect, "add" = scan
+      - list: BlueZ on the system bus, `org.freedesktop.DBus.ObjectManager.GetManagedObjects`
+        on `org.bluez` → objects with `org.bluez.Device1`, `Paired = true`: `Alias`, `Connected`.
+      - row button: `Device1.Connect()` / `Disconnect()` (async; show "connecting…").
+      - add button: `org.bluez.Adapter1.StartDiscovery()` on `/org/bluez/hci0`; new devices
+        arrive via `InterfacesAdded`. `StopDiscovery()` when the popover closes.
+      - pairing a new device: blueman-applet is the agent, so `Device1.Pair()` may just work — try it.
+      - later: replace the 3 s `bluetoothctl` poll with `PropertiesChanged` signals.
+- [ ] 6.5 Wi-Fi — networks + scan
+      - list: libnm, `nm_device_wifi_get_access_points()` → one row per SSID (strongest AP),
+        strength icon, lock if secured, mark the active one; "known" = has a saved connection
+        (`nm_client_get_connections()` matched by SSID).
+      - click known → `nm_client_activate_connection_async()`;
+        click new → `nm_client_add_and_activate_connection_async()` with no connection —
+        NetworkManager asks nm-applet for the password (its dialog), so no password UI here.
+      - scan button: `nm_device_wifi_request_scan_async()`; list follows
+        `access-point-added` / `access-point-removed`.
 
 ## 3. Half-width bar on lid close
 - [ ] 3.1 Reproduce with a clean log after section 1; find why the bar splits
@@ -64,3 +112,6 @@ kept running on purpose (`systemctl --user list-units 'app-*@autostart*'`); to s
 - 2026-09-27 — plan written; wifi crash fixed.
 - 2026-09-28 — added section 4: OSD module idea (from the hypr osd.sh work).
 - 2026-09-28 — added section 5: system tray for the uwsm-autostarted applets.
+- 2026-10-04 — restyle: "segmented" theme (style.css → themes/segmented.css, original kept in
+  themes/), separators drawn in CSS instead of widgets, 14 px icons, power is a box-module.
+  Added section 6: own tray popovers instead of a StatusNotifier tray.

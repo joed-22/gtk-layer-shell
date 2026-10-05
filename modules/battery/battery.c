@@ -140,15 +140,15 @@ int setup_battery(GtkWidget *root_box) {
   gtk_box_append(GTK_BOX(root_box), box_battery);
   gtk_widget_add_css_class(box_battery, "box-module");
 
-  GtkWidget *battery_label = gtk_label_new("0");
-  gtk_widget_add_css_class(battery_label, "battery-label");
-
-  gtk_box_append(GTK_BOX(box_battery), battery_label);
-
   GtkWidget *battery_icon = gtk_image_new_from_icon_name("battery-level-100-symbolic");
   gtk_image_set_pixel_size(GTK_IMAGE(battery_icon), 14);
   gtk_widget_add_css_class(battery_icon, "battery-icon");
   gtk_box_append(GTK_BOX(box_battery), battery_icon);
+
+  GtkWidget *battery_label = gtk_label_new("0");
+  gtk_widget_add_css_class(battery_label, "battery-label");
+
+  gtk_box_append(GTK_BOX(box_battery), battery_label);
 
   BatteryWidget *bw = g_new(BatteryWidget, 1);
   bw->label = battery_label;
