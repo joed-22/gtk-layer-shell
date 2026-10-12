@@ -66,19 +66,52 @@ accent border). Closes on click outside / Esc; opening one closes the other (Gtk
 No new libraries: pactl (JSON), D-Bus via GDBus (BlueZ, UPower), libnm, cairo (comes with GTK4).
 Start each popover as "refresh when opened"; live updates later (fits with section 1).
 
-- [ ] 6.0 Groundwork
+- [x] 6.0 Groundwork (done 2026-10-05, battery first)
       - click routing: the module gesture listens to every button (`gtk_gesture_single_set_button(g, 0)`),
-        handler checks `gtk_gesture_single_get_current_button()`: 1 → popover, 3 → app.
-        Shared helper in app.h next to `on_module_pressed`.
-      - popover helper: `GtkPopover` parented to the module box (`gtk_widget_set_parent`), no arrow,
-        css class `tray-popover` (reuse the `.clock-popover` rules). Unparent it when the box is
-        destroyed or GTK warns. Layer keyboard mode is already ON_DEMAND, so Esc works.
-- [ ] 6.1 Battery — charge chart, last 48 h (read-only, easiest: learn popover + drawing here)
-      - data: UPower `org.freedesktop.UPower.Device.GetHistory("charge", 172800, 0)` on
-        `/org/freedesktop/UPower/devices/battery_BAT0` → `a(udu)` = (unix time, %, state);
-        state 1 = charging, 2 = discharging. Tested 2026-10-04: returns data.
-      - draw: `GtkDrawingArea` + cairo, ~320×120. Line of %, x = time, y = 0–100,
-        shade charging stretches in accent. Maybe a 24 h / 48 h toggle.
+        "released" handler checks `gtk_gesture_single_get_current_button()`: 1 → popover, 3 → app.
+      - popover helper: `module_popover_new(box, child)` in app.h — `GtkPopover` parented to the
+        module box, no arrow, css class `tray-popover` (shares the `.clock-popover` rules).
+        No manual unparent: GtkBox's dispose unparents (and frees) it before "destroy" fires,
+        so a "destroy" → `gtk_widget_unparent` handler would be a use-after-free (tested).
+        Esc does NOT close it: keyboard mode is NONE since 23de966 (click outside still does).
+      - later (once there are more popovers): hang popovers from the bar's bottom edge, not the
+        module box — `gtk_popover_set_pointing_to()` with the box rect stretched down to the bar
+        bottom (`gtk_widget_compute_point(bar, box, …)`), computed on click. Code is in the
+        2026-10-12 chat. Optional CSS: `border-top: none; border-radius: 0 0 8px 8px`.
+- [ ] 6.1 Battery — charge chart (read-only, easiest: learn popover + cairo here)
+      Look:
+      ```
+      74%  −9%/h · 7h 50m left   [3h|12h|48h]    ← GtkLabels + toggle buttons (plain CSS)
+      100 ┤╲__                                   ← GtkDrawingArea ~320×120, cairo
+       50 ┤   ╲___   ╱‾‾╲___
+        0 ┤       ╲_╱        ╲
+           14:00   15:00   16:00   17:00
+      ```
+      - data: UPower `org.freedesktop.UPower.Device.GetHistory("charge", 172800, 1000)` on
+        `/org/freedesktop/UPower/devices/battery_BAT0` → `a(udu)` = (unix time, %, state),
+        NEWEST FIRST. 3rd arg = max points; 0 returns nothing. State: 1 charging,
+        2 discharging, 4 full, 0 unknown. Every "unknown" entry in the history file is a bogus
+        0.000 (5 of ~750, e.g. 2026-10-11 23:29:49) → skip state 0 or the line spikes to 0. Checked 2026-10-12.
+        Fetch on popover "show"; always fetch 48 h, the range toggle only redraws.
+      - styling: cairo isn't CSS, so pull from the widget: `gtk_widget_get_color()` = CSS `color`,
+        everything derived from it by alpha (line 1.0, grid 0.15, charging shade 0.12);
+        text via `gtk_widget_create_pango_layout()` gets the CSS font.
+        `.battery-chart { color: @accent; font-size: 0.75em; }`
+      - steps (each visible on its own):
+        - [x] a. fetch + bare line (2026-10-10; history is a static GArray shared by every bar)
+        - [x] b. y grid + labels (2026-10-10; step 25)
+        - [x] c. x time ticks (2026-10-12; "nice" step list, ≤ 6 ticks, aligned to local time, `%-I:%M`)
+        - [x] d. header (2026-10-12; % + rate pill colored by state + time left right-aligned): %/h over the last hour (same state only, ≥ 10 min of data); time left computed
+              from that rate (not UPower TimeToEmpty: jumpy, and would disagree with the shown rate)
+        - [ ] e. range toggle: 3 GtkToggleButtons grouped (`gtk_toggle_button_set_group`), default 3 h
+        - [ ] f. NEXT — hover (snap to each point; hover x can be a static, only one popover is open): `GtkEventControllerMotion` on the chart → x back to a time, find the
+              nearest point, draw a dot + "4:37 · 62%" readout; `queue_draw` on motion/leave
+        - [ ] g. rate accuracy TODOs (works as-is; rate is a ±1–2 %/h trend, not exact):
+              - "to full" uses 100, but the ThinkPad stops at 90 (charge_control_end_threshold,
+                start 85 — ~/Notes/battery.md). Read the threshold, show "to 90%".
+              - round time left to what the data supports ("~2h", "2h 15m"), not "2h 04m".
+              - known limits, leave alone: 1 % UPower steps (±1 %/h over 1 h, ±6 %/h at the
+                10 min minimum), 1 h average lags load changes, fuel gauge non-linear near 0.
 - [ ] 6.2 Sound — popover with two tabs (`GtkStack` + `GtkStackSwitcher`); Devices tab first
       - list: `pactl -f json list sinks` (async `GSubprocess`, like bluetooth's `bluetoothctl`)
         → per output: radio for default + `description` + `GtkScale` for volume.
@@ -105,6 +138,21 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
       - scan button: `nm_device_wifi_request_scan_async()`; list follows
         `access-point-added` / `access-point-removed`.
 
+## 7. Keyboard / vim keys for the whole bar (long term)
+Navigate the bar without the mouse: h/l between modules, Enter/Space = left click (popover),
+j/k or Tab inside a popover, Esc/q closes. Needs the layer surface to take keys again — keyboard
+mode went ON_DEMAND → NONE in 23de966 (find out why first). Likely: a Hyprland bind focuses the bar
+(switch to EXCLUSIVE while navigating, back to NONE on Esc) + one `GtkEventControllerKey` on the
+window routing keys to the focused module. After section 6, so the popovers exist to navigate.
+
+## 8. Theming from one palette (long term)
+Today: colors hardcoded in themes/segmented.css (`@define-color accent #89b4fa`, Catppuccin-ish).
+Also: nwg-look symlinks ~/.config/gtk-4.0/gtk.css → Material-Black-Plum, loaded by EVERY GTK4
+app incl. top-bar, at the same USER priority as our style.css (main.c:258) — it styles whatever
+we don't override. Idea: move colors into themes/colors.css (`@import` it), generated by
+matugen or wallust from the wallpaper, same palette for hypr/ghostty/rofi/mako; later reload
+CSS on file change (GFileMonitor) so the bar recolors live.
+
 ## 3. Half-width bar on lid close
 - [ ] 3.1 Reproduce with a clean log after section 1; find why the bar splits
 
@@ -115,3 +163,8 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
 - 2026-10-04 — restyle: "segmented" theme (style.css → themes/segmented.css, original kept in
   themes/), separators drawn in CSS instead of widgets, 14 px icons, power is a box-module.
   Added section 6: own tray popovers instead of a StatusNotifier tray.
+- 2026-10-05 — 6.0 popover groundwork working (battery).
+- 2026-10-06 — 6.1 fleshed out: cairo (not gtkchart: extra dep, fixed look), layout + steps.
+- 2026-10-10 — 6.1 a+b done (line, y grid). TODOs: 6.1f chart hover, section 7 vim keys.
+- 2026-10-12 — 6.1 d done (header + rate pill). Next: f hover, then e range toggle. Added g (rate
+  accuracy TODOs), section 8 (theming), popover edge-hang moved to "later". Nothing committed yet.

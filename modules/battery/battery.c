@@ -11,6 +11,14 @@
 
 #define CHARGING "Charging"
 
+// charge point for our chart
+// type matches GetHistory ret type
+typedef struct { 
+  guint32 time;
+  double pct; 
+  guint32 state; 
+} ChargePoint;
+
 #define ICON_MAP_MAX 11
 const char* icon_map_charging[] = {
   "battery-level-100-charged-symbolic", 
@@ -38,6 +46,12 @@ const char* icon_map_battery[] = {
   "battery-level-10-symbolic", 
   "battery-level-0-symbolic", 
 };
+
+//Configurable var for how much history chart shows
+static int chart_range_secs = 3 * 3600; // 3 hours
+
+// UPower charge history, oldest first
+static GArray *charge_history;
 
 //TODO can def do this cleaner with some %
 static int get_icon_map_idx(int capacity) {
@@ -108,8 +122,289 @@ static int get_battery_status() {
   return 0;
 }
 
-static void open_power_stats(GtkButton* self, gpointer user_data) {
-  g_spawn_command_line_async("gnome-power-statistics", NULL);
+static void on_battery_released(GtkGestureClick *g, int n, double x, double y, gpointer popover) {
+  (void)n; (void)x; (void)y;
+  switch (gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(g))) {
+    case GDK_BUTTON_PRIMARY:
+      gtk_popover_popup(GTK_POPOVER(popover));
+      break;
+    case GDK_BUTTON_SECONDARY:
+      g_spawn_command_line_async("gnome-power-statistics", NULL);
+      break;
+  }
+}
+
+
+// Charge %/h over the last hour - newest point vs the oldest point within an hour of it
+// Only looks back while the state (charging/discharging) stays the same.
+// Returns FALSE when there's not enough data for a rate.
+static gboolean charge_rate(double *rate) {
+  if (charge_history->len < 2) {
+    return FALSE;
+  }
+
+  // Find the oldest charge point thats in same state as current/newest
+  ChargePoint *newest = &g_array_index(charge_history, ChargePoint, charge_history->len - 1);
+  ChargePoint *oldest = newest;
+  for (guint i = charge_history->len - 1; i-- > 0;) {  // walk back from the 2nd newest
+    ChargePoint *p = &g_array_index(charge_history, ChargePoint, i);
+    // stop once diff state or greater than 1 hour
+    if (p->state != newest->state || newest->time - p->time > 3600) {
+      break;
+    }
+    oldest = p;
+  }
+
+  // Ignore under 10 min of data
+  if (newest->time - oldest->time < 600) {
+    return FALSE;
+  }
+
+  double hours = (newest->time - oldest->time) / 3600.0;
+  *rate = (newest->pct - oldest->pct) / hours;
+  return TRUE;
+}
+
+
+// header above the chart: "36%", "↓ 17%/h" pill, "2h 09m left"
+static void update_header(GtkWidget *pct_label, GtkWidget *rate_label, GtkWidget *time_label) {
+  int capacity = get_battery_capacity();
+  int is_charging = get_battery_status();
+
+  char pct_text[16];
+  snprintf(pct_text, sizeof(pct_text), "%d%%", capacity);
+  gtk_label_set_text(GTK_LABEL(pct_label), pct_text);
+
+  // pill color comes from css (.charging / .discharging / .low), so reset it first
+  gtk_widget_remove_css_class(rate_label, "charging");
+  gtk_widget_remove_css_class(rate_label, "discharging");
+  gtk_widget_remove_css_class(rate_label, "low");
+
+  double rate;
+  if (!charge_rate(&rate)) {
+    gtk_widget_set_visible(rate_label, FALSE);  // no empty pill
+    gtk_label_set_text(GTK_LABEL(time_label), "");
+    return;
+  }
+
+  // rate pill: arrow instead of +/- sign
+  char rate_text[32];
+  snprintf(rate_text, sizeof(rate_text), "%s %.0f%%/h", rate >= 0 ? "↑" : "↓", rate >= 0 ? rate : -rate);
+  gtk_label_set_text(GTK_LABEL(rate_label), rate_text);
+  gtk_widget_add_css_class(rate_label, is_charging ? "charging" : capacity < 20 ? "low" : "discharging");
+  gtk_widget_set_visible(rate_label, TRUE);
+
+  // hours until full (charging) or empty (discharging) at the current rate
+  double hours_left = is_charging ? (100 - capacity) / rate : capacity / -rate;
+
+  char time_text[32] = "";  // stays empty if the rate doesn't match the state, or ~0
+  if (hours_left > 0 && hours_left < 48) {
+    int h = (int)hours_left;
+    int m = (int)((hours_left - h) * 60);
+    snprintf(time_text, sizeof(time_text), "%dh %02dm %s", h, m, is_charging ? "to full" : "left");
+  }
+  gtk_label_set_text(GTK_LABEL(time_label), time_text);
+}
+
+// callback from UPower dbus history fetch
+static void on_history(GObject *src, GAsyncResult *res, gpointer user_data) {
+  GtkWidget *area = user_data;
+  GError *err = NULL;
+
+  // return from our GetHistory call
+  GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+  if (ret) {
+    // reset history
+    g_array_set_size(charge_history, 0);
+
+    // loop through GetHistory return array of points
+    GVariantIter *iter;
+    ChargePoint p;
+    g_variant_get(ret, "(a(udu))", &iter);
+
+    while (g_variant_iter_next(iter, "(udu)", &p.time, &p.pct, &p.state)) {
+      if (p.state == 0) { //Skip unknown state
+        continue;
+      }
+      g_array_prepend_val(charge_history, p);  // prepend - UPower sends newest first
+    }
+
+    g_variant_iter_free(iter);
+    g_variant_unref(ret);
+
+    gtk_widget_queue_draw(area);
+
+    // update headers -- make sure parent widget sill exists
+    if (gtk_widget_get_parent(area)) {
+      update_header(g_object_get_data(G_OBJECT(area), "header_pct"),
+                    g_object_get_data(G_OBJECT(area), "header_rate"),
+                    g_object_get_data(G_OBJECT(area), "header_time"));
+    }
+
+  } else {
+    log_msg("battery history: %s\n", err->message);
+    g_error_free(err);
+  }
+
+  g_object_unref(area);
+}
+
+// fetch recent charge history from UPower dbus
+// area is drawing area chart
+static void fetch_history(GtkWidget *popover, gpointer area) {
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+
+
+    // manual cli dbus call:
+    // gdbus call --system --dest org.freedesktop.UPower --object-path /org/freedesktop/UPower/devices/battery_BAT0 --method org.freedesktop.UPower.Device.GetHistory charge 172800 1000
+
+    g_dbus_connection_call(bus,                           // bus
+      "org.freedesktop.UPower",                           // service
+      "/org/freedesktop/UPower/devices/battery_BAT0",     // object
+      "org.freedesktop.UPower.Device",                    // interface
+      "GetHistory",                                       // method
+      g_variant_new("(suu)", "charge", 48 * 3600, 1000),  // args in => last 48 h, at most 1000 points (str, unsigned, unsigned)
+      G_VARIANT_TYPE("(a(udu))"),                         // expected reply type => (array(unsigned, double, unsigned))
+      G_DBUS_CALL_FLAGS_NONE, -1, NULL,                   // flags
+      on_history, g_object_ref(area));                    // callack + args -- use g_object_ref to keep area alive -- must unref in cb
+
+    g_object_unref(bus);
+  }
+
+// draws all the points from charge_history
+// TODO break this into smaller funcs
+static void draw_chart(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data) {
+  if (charge_history->len < 2) {
+    return;
+  }
+
+  double now = g_get_real_time() / (double)G_USEC_PER_SEC;
+
+  // Grab the chart fg color from the .battery-chart css 
+  // to use for cairo's line colors
+  GdkRGBA fg;
+  gtk_widget_get_color(GTK_WIDGET(area), &fg);
+
+  // create the label text object as "100" (widest label) so we can
+  // measure the widest y label to size the left label column
+  PangoLayout *label = gtk_widget_create_pango_layout(GTK_WIDGET(area), "100");
+  int max_label_width, label_height;
+  pango_layout_get_pixel_size(label, &max_label_width, &label_height);
+
+  // plot area: labels on the left, half a label of room top and bottom
+  double label_gap   = 6;                            // space between a label's right edge and the plot
+  double plot_left   = max_label_width + label_gap;  // x where the plot starts (gridlines + charge line)
+  double plot_top    = label_height / 2.0;           // y where the plot starts: room for the top half of the "100" label
+  double plot_width  = w - plot_left;                // width of plot itself - from plot_left to right edge of widget
+  double plot_height = h - plot_top - label_gap - label_height; // height of plot itself
+  int chart_y_step = 20;                             // y axis interval
+
+  // y grid + labels at 0 / 50 / 100 %
+  cairo_set_line_width(cr, 1);
+  for (int pct = 0; pct <= 100; pct += chart_y_step) {
+    double grid_y = plot_top + plot_height * (1.0 - pct / 100.0);
+    double grid_line_y = (int)grid_y + 0.5;  // 1px lines on a pixel center stay sharp
+
+    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.15);
+    cairo_move_to(cr, plot_left, grid_line_y);
+    cairo_line_to(cr, w, grid_line_y);
+    cairo_stroke(cr);
+
+    char label_text[4];
+    snprintf(label_text, sizeof(label_text), "%d", pct);
+    pango_layout_set_text(label, label_text, -1);
+    int label_text_width;
+    pango_layout_get_pixel_size(label, &label_text_width, NULL);
+
+    // right-align against the plot, vertically centered on the line
+    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.6);
+    cairo_move_to(cr, plot_left - label_gap - label_text_width, grid_y - label_height / 2.0);
+
+    pango_cairo_show_layout(cr, label);
+  }
+
+
+  // x grid + time labels
+
+  // Find the smallest x interval that fits chart_range_secs
+  static const int tick_steps[] = { 15 * 60, 30 * 60, 3600, 2 * 3600, 3 * 3600, 6 * 3600, 12 * 3600 };
+  int tick_step = tick_steps[G_N_ELEMENTS(tick_steps) - 1];
+  for (guint i = 0; i < G_N_ELEMENTS(tick_steps); i++) {
+    if (chart_range_secs / tick_steps[i] <= 6) {
+      tick_step = tick_steps[i];
+      break;
+    }
+  }
+
+  // first tick: round the chart's start time up to a whole step in *local* time
+  GDateTime *now_local = g_date_time_new_now_local();
+  gint64 utc_offset = g_date_time_get_utc_offset(now_local) / G_USEC_PER_SEC;
+  g_date_time_unref(now_local);
+  gint64 range_start = (gint64)now - chart_range_secs;
+  // rounds x up to the next multiple of step
+  gint64 first_tick = ((range_start + utc_offset) / tick_step + 1) * tick_step - utc_offset;
+
+  for (gint64 tick = first_tick; tick <= (gint64)now; tick += tick_step) {
+    double tick_x = plot_left + plot_width * (1.0 - (now - tick) / chart_range_secs);
+    double tick_line_x = (int)tick_x + 0.5;  // same sharp-line trick as the y grid
+
+    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.15);
+    cairo_move_to(cr, tick_line_x, plot_top);
+    cairo_line_to(cr, tick_line_x, plot_top + plot_height);
+    cairo_stroke(cr);
+
+    GDateTime *tick_time = g_date_time_new_from_unix_local(tick);
+    gchar *time_text = g_date_time_format(tick_time, "%-I:%M");  // same style as the bar clock
+    g_date_time_unref(tick_time);
+    pango_layout_set_text(label, time_text, -1);
+    g_free(time_text);
+    int time_text_width;
+    pango_layout_get_pixel_size(label, &time_text_width, NULL);
+
+    // centered under the tick; skip labels that would stick out past the plot
+    double time_text_x = tick_x - time_text_width / 2.0;
+    if (time_text_x < plot_left || time_text_x + time_text_width > w) {
+      continue;
+    }
+    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.6);
+    cairo_move_to(cr, time_text_x, plot_top + plot_height + label_gap);
+    pango_cairo_show_layout(cr, label);
+  }
+
+  g_object_unref(label);
+
+  // keep the line out of the label column (old points have x < plot_left)
+  cairo_rectangle(cr, plot_left, 0, plot_width, h);
+  cairo_clip(cr);
+
+  gdk_cairo_set_source_rgba(cr, &fg);
+  cairo_set_line_width(cr, 1.5);
+
+  // draw cairo lines between each charge history point
+  for (guint i = 0; i < charge_history->len; i++) {
+    ChargePoint *p = &g_array_index(charge_history, ChargePoint, i);
+
+    // x calc:
+    // - how long ago data point is => (now - p->time)
+    // - where it fits in our charts x-axis => <> / chart_range_secs
+    // - flip so age 0 (now) lands on the right edge, older points to the left
+    double x = plot_left + plot_width * (1.0 - (now - p->time) / chart_range_secs);  // right edge = now
+                                                                
+    // y calc:
+    // - similar to above x example
+    double y = plot_top + plot_height * (1.0 - p->pct / 100.0);                // top = 100 %
+ 
+    //create the line
+    cairo_line_to(cr, x, y);  // first line_to on an empty path acts as move_to
+  }
+
+  // UPower only logs changes: hold the last value out to "now"
+  double last_x, last_y;
+  cairo_get_current_point(cr, &last_x, &last_y);
+  cairo_line_to(cr, w, last_y);
+
+  //draw
+  cairo_stroke(cr);
 }
 
 gboolean update_battery(gpointer user_data) {
@@ -135,30 +430,72 @@ gboolean update_battery(gpointer user_data) {
 }
 
 int setup_battery(GtkWidget *root_box) {
+  // box
   int spacing_bb = 2; // Spacing between children
   GtkWidget *box_battery = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing_bb);
   gtk_box_append(GTK_BOX(root_box), box_battery);
   gtk_widget_add_css_class(box_battery, "box-module");
 
+  //icon
   GtkWidget *battery_icon = gtk_image_new_from_icon_name("battery-level-100-symbolic");
   gtk_image_set_pixel_size(GTK_IMAGE(battery_icon), 14);
   gtk_widget_add_css_class(battery_icon, "battery-icon");
   gtk_box_append(GTK_BOX(box_battery), battery_icon);
 
+  //pct label
   GtkWidget *battery_label = gtk_label_new("0");
   gtk_widget_add_css_class(battery_label, "battery-label");
-
   gtk_box_append(GTK_BOX(box_battery), battery_label);
+
+  // pct history graph
+  GtkWidget *chart = gtk_drawing_area_new();
+  gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(chart), 400);
+  gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(chart), 160);
+  gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(chart), draw_chart, NULL, NULL);
+  gtk_widget_add_css_class(chart, "battery-chart");
+  if (!charge_history) {
+    charge_history = g_array_new(FALSE, FALSE, sizeof(ChargePoint));
+  }
+
+  // header row: "36%" + "↓ 17%/h" pill + "2h 09m left" pushed right
+  GtkWidget *header_pct = gtk_label_new("");
+  gtk_widget_add_css_class(header_pct, "battery-header-pct");
+  GtkWidget *header_rate = gtk_label_new("");
+  gtk_widget_add_css_class(header_rate, "battery-header-rate");
+  gtk_widget_set_valign(header_rate, GTK_ALIGN_CENTER);  // pill hugs its text, not the row height
+  GtkWidget *header_time = gtk_label_new("");
+  gtk_widget_add_css_class(header_time, "battery-header-time");
+  gtk_widget_set_hexpand(header_time, TRUE);             // take the rest of the row...
+  gtk_label_set_xalign(GTK_LABEL(header_time), 1.0);     // ...and sit at its right end
+
+  GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_add_css_class(header, "battery-header");
+  gtk_box_append(GTK_BOX(header), header_pct);
+  gtk_box_append(GTK_BOX(header), header_rate);
+  gtk_box_append(GTK_BOX(header), header_time);
+
+  g_object_set_data(G_OBJECT(chart), "header_pct", header_pct);
+  g_object_set_data(G_OBJECT(chart), "header_rate", header_rate);
+  g_object_set_data(G_OBJECT(chart), "header_time", header_time);
+
+  // popover content: header on top, chart below
+  GtkWidget *popover_content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  gtk_box_append(GTK_BOX(popover_content), header);
+  gtk_box_append(GTK_BOX(popover_content), chart);
+
+  GtkWidget *popover = module_popover_new(box_battery, popover_content);
+  g_signal_connect(popover, "show", G_CALLBACK(fetch_history), chart);
+
+  GtkGesture *click_gest = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click_gest), 0);  // 0 = any button
+  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  box_battery);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), box_battery);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_battery_released), popover);
+  gtk_widget_add_controller(box_battery, GTK_EVENT_CONTROLLER(click_gest));
 
   BatteryWidget *bw = g_new(BatteryWidget, 1);
   bw->label = battery_label;
   bw->icon  = battery_icon;
-
-  GtkGesture *click_gest = gtk_gesture_click_new();
-  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  box_battery);
-  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), box_battery);
-  g_signal_connect(click_gest, "released", G_CALLBACK(open_power_stats), NULL);
-  gtk_widget_add_controller(box_battery, GTK_EVENT_CONTROLLER(click_gest));
 
   int timeout_id = g_timeout_add_seconds(1, update_battery, bw);
   update_battery(bw);

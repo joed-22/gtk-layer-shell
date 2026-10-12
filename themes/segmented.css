@@ -52,7 +52,8 @@ window.mon-dp-1 {
     color: @accent;
 }
 
-.clock-popover > contents {
+.clock-popover > contents,
+.tray-popover > contents {
     padding: 0.3em;
     background-color: #0a0a0a;
     border: 1px solid alpha(@accent, 0.35);
@@ -206,6 +207,44 @@ window.mon-dp-1 {
 .battery-label {
     color: alpha(white, 0.6);
     font-size: 0.8em;
+}
+
+.battery-chart {
+      color: @accent;
+      font-size: 0.75em;
+  }
+
+.battery-header {
+    padding: 0.1em 0.3em 0;
+}
+
+.battery-header-pct {
+    font-size: 1.2em;
+    font-weight: 600;
+}
+
+/* rate pill: same tint as the bar's trays, colored by charge state */
+.battery-header-rate {
+    padding: 0.05em 0.6em;
+    border-radius: 999px;
+    background-color: alpha(white, 0.06);
+    color: alpha(white, 0.6);
+    font-size: 0.85em;
+}
+
+.battery-header-rate.charging {
+    background-color: alpha(@accent, 0.15);
+    color: @accent;
+}
+
+.battery-header-rate.low {
+    background-color: alpha(#f38ba8, 0.15);
+    color: #f38ba8;
+}
+
+.battery-header-time {
+    color: alpha(white, 0.6);
+    font-size: 0.85em;
 }
 
 /* modules sit closer together in the tray */
