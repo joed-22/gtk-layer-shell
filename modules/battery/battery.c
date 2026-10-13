@@ -19,6 +19,17 @@ typedef struct {
   guint32 state; 
 } ChargePoint;
 
+// chart geometry
+typedef struct {
+  int w;               // full popover widget width
+  int label_height;    // height of one axis label
+  double label_gap;    // space between a label and the plot
+  double plot_left;    // x coord where the plot starts
+  double plot_top;     // y coord where the plot starts
+  double plot_width;
+  double plot_height;
+} ChartLayout;
+
 #define ICON_MAP_MAX 11
 const char* icon_map_charging[] = {
   "battery-level-100-charged-symbolic", 
@@ -252,13 +263,12 @@ static void on_history(GObject *src, GAsyncResult *res, gpointer user_data) {
 // fetch recent charge history from UPower dbus
 // area is drawing area chart
 static void fetch_history(GtkWidget *popover, gpointer area) {
-    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+  GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
 
+  // manual cli dbus call:
+  // gdbus call --system --dest org.freedesktop.UPower --object-path /org/freedesktop/UPower/devices/battery_BAT0 --method org.freedesktop.UPower.Device.GetHistory charge 172800 1000
 
-    // manual cli dbus call:
-    // gdbus call --system --dest org.freedesktop.UPower --object-path /org/freedesktop/UPower/devices/battery_BAT0 --method org.freedesktop.UPower.Device.GetHistory charge 172800 1000
-
-    g_dbus_connection_call(bus,                           // bus
+  g_dbus_connection_call(bus,                           // bus
       "org.freedesktop.UPower",                           // service
       "/org/freedesktop/UPower/devices/battery_BAT0",     // object
       "org.freedesktop.UPower.Device",                    // interface
@@ -268,17 +278,121 @@ static void fetch_history(GtkWidget *popover, gpointer area) {
       G_DBUS_CALL_FLAGS_NONE, -1, NULL,                   // flags
       on_history, g_object_ref(area));                    // callack + args -- use g_object_ref to keep area alive -- must unref in cb
 
-    g_object_unref(bus);
+  g_object_unref(bus);
+}
+
+// draw_y_grid calcs y axis pct labels and chart lines
+static void draw_y_grid(cairo_t *cr, GdkRGBA *fg, PangoLayout *label, int chart_y_step, ChartLayout *layout) {
+  cairo_set_line_width(cr, 1);
+  for (int pct = 0; pct <= 100; pct += chart_y_step) {
+    double grid_y = layout->plot_top + layout->plot_height * (1.0 - pct / 100.0);
+    double grid_line_y = (int)grid_y + 0.5;  // 1px lines on a pixel center stay sharp
+
+    cairo_set_source_rgba(cr, fg->red, fg->green, fg->blue, fg->alpha * 0.15);
+    cairo_move_to(cr, layout->plot_left, grid_line_y);
+    cairo_line_to(cr, layout->w, grid_line_y);
+    cairo_stroke(cr);
+
+    char label_text[4];
+    snprintf(label_text, sizeof(label_text), "%d", pct);
+    pango_layout_set_text(label, label_text, -1);
+    int label_text_width;
+    pango_layout_get_pixel_size(label, &label_text_width, NULL);
+
+    // right-align against the plot, vertically centered on the line
+    cairo_set_source_rgba(cr, fg->red, fg->green, fg->blue, fg->alpha * 0.6);
+    cairo_move_to(cr, layout->plot_left - layout->label_gap - label_text_width, grid_y - layout->label_height / 2.0);
+
+    pango_cairo_show_layout(cr, label);
   }
 
+  return;
+}
+
+// draw_x_grid setups x axis time labels and chart lines
+static void draw_x_grid(cairo_t *cr, GdkRGBA *fg, PangoLayout *label, double current_time, ChartLayout *layout) {
+
+  // Find the smallest x interval that fits chart_range_secs
+  static const int tick_steps[] = { 15 * 60, 30 * 60, 3600, 2 * 3600, 3 * 3600, 6 * 3600, 12 * 3600 };
+  int tick_step = tick_steps[G_N_ELEMENTS(tick_steps) - 1];
+  for (guint i = 0; i < G_N_ELEMENTS(tick_steps); i++) {
+    if (chart_range_secs / tick_steps[i] <= 6) {
+      tick_step = tick_steps[i];
+      break;
+    }
+  }
+
+  // first tick: round the chart's start time up to a whole step in *local* time
+  GDateTime *current_time_local = g_date_time_new_now_local();
+  gint64 utc_offset = g_date_time_get_utc_offset(current_time_local) / G_USEC_PER_SEC;
+  g_date_time_unref(current_time_local);
+  gint64 range_start = (gint64)current_time - chart_range_secs;
+  // rounds x up to the next multiple of step
+  gint64 first_tick = ((range_start + utc_offset) / tick_step + 1) * tick_step - utc_offset;
+
+  for (gint64 tick = first_tick; tick <= (gint64)current_time; tick += tick_step) {
+    double tick_x = layout->plot_left + layout->plot_width * (1.0 - (current_time - tick) / chart_range_secs);
+    double tick_line_x = (int)tick_x + 0.5;  // same sharp-line trick as the y grid
+
+    cairo_set_source_rgba(cr, fg->red, fg->green, fg->blue, fg->alpha * 0.15);
+    cairo_move_to(cr, tick_line_x, layout->plot_top);
+    cairo_line_to(cr, tick_line_x, layout->plot_top + layout->plot_height);
+    cairo_stroke(cr);
+
+    GDateTime *tick_time = g_date_time_new_from_unix_local(tick);
+    gchar *time_text = g_date_time_format(tick_time, "%-I:%M");  // same style as the bar clock
+    g_date_time_unref(tick_time);
+    pango_layout_set_text(label, time_text, -1);
+    g_free(time_text);
+    int time_text_width;
+    pango_layout_get_pixel_size(label, &time_text_width, NULL);
+
+    // centered under the tick; skip labels that would stick out past the plot
+    double time_text_x = tick_x - time_text_width / 2.0;
+    if (time_text_x < layout->plot_left || time_text_x + time_text_width > layout->w) {
+      continue;
+    }
+    cairo_set_source_rgba(cr, fg->red, fg->green, fg->blue, fg->alpha * 0.6);
+    cairo_move_to(cr, time_text_x, layout->plot_top + layout->plot_height + layout->label_gap);
+    pango_cairo_show_layout(cr, label);
+  }
+}
+
+
+// draw_chart_line calcs (x,y) for each charge point and draws the cairo line chart 
+static void draw_chart_line(cairo_t *cr, double current_time, ChartLayout *layout) {
+  // draw cairo lines between each charge history point
+  for (guint i = 0; i < charge_history->len; i++) {
+    ChargePoint *p = &g_array_index(charge_history, ChargePoint, i);
+
+    // x calc:
+    // - how long ago data point is => (now - p->time)
+    // - where it fits in our charts x-axis => <> / chart_range_secs
+    // - flip so age 0 (now) lands on the right edge, older points to the left
+    double x = layout->plot_left + layout->plot_width * (1.0 - (current_time - p->time) / chart_range_secs);  // right edge = now
+                                                                
+    // y calc:
+    // - similar to above x example
+    double y = layout->plot_top + layout->plot_height * (1.0 - p->pct / 100.0);                // top = 100 %
+ 
+    //create the line
+    cairo_line_to(cr, x, y);  // first line_to on an empty path acts as move_to
+  }
+
+  // UPower only logs changes so it may not have a recent charge point,
+  // draw the last value out to "now"/end of chart
+  double last_x, last_y;
+  cairo_get_current_point(cr, &last_x, &last_y);
+  cairo_line_to(cr, layout->w, last_y);
+}
+
 // draws all the points from charge_history
-// TODO break this into smaller funcs
 static void draw_chart(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data) {
   if (charge_history->len < 2) {
     return;
   }
 
-  double now = g_get_real_time() / (double)G_USEC_PER_SEC;
+  double current_time = g_get_real_time() / (double)G_USEC_PER_SEC;
 
   // Grab the chart fg color from the .battery-chart css 
   // to use for cairo's line colors
@@ -292,118 +406,37 @@ static void draw_chart(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer
   pango_layout_get_pixel_size(label, &max_label_width, &label_height);
 
   // plot area: labels on the left, half a label of room top and bottom
-  double label_gap   = 6;                            // space between a label's right edge and the plot
-  double plot_left   = max_label_width + label_gap;  // x where the plot starts (gridlines + charge line)
-  double plot_top    = label_height / 2.0;           // y where the plot starts: room for the top half of the "100" label
-  double plot_width  = w - plot_left;                // width of plot itself - from plot_left to right edge of widget
-  double plot_height = h - plot_top - label_gap - label_height; // height of plot itself
-  int chart_y_step = 20;                             // y axis interval
+  ChartLayout layout;
+  layout.w            = w;
+  layout.label_height = label_height;
+  layout.label_gap    = 6;                                   // space between a label's right edge and the plot
+  layout.plot_left    = max_label_width + layout.label_gap;  // x where the plot starts (gridlines + charge line)
+  layout.plot_top     = label_height / 2.0;                  // y where the plot starts: room for the top half of the "100" label
+  layout.plot_width   = w - layout.plot_left;                // width of plot itself - from plot_left to right edge of widget
+  layout.plot_height  = h - layout.plot_top - layout.label_gap - label_height; // height of plot itself
+  int chart_y_step = 20;                                     // y axis interval
 
-  // y grid + labels at 0 / 50 / 100 %
-  cairo_set_line_width(cr, 1);
-  for (int pct = 0; pct <= 100; pct += chart_y_step) {
-    double grid_y = plot_top + plot_height * (1.0 - pct / 100.0);
-    double grid_line_y = (int)grid_y + 0.5;  // 1px lines on a pixel center stay sharp
-
-    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.15);
-    cairo_move_to(cr, plot_left, grid_line_y);
-    cairo_line_to(cr, w, grid_line_y);
-    cairo_stroke(cr);
-
-    char label_text[4];
-    snprintf(label_text, sizeof(label_text), "%d", pct);
-    pango_layout_set_text(label, label_text, -1);
-    int label_text_width;
-    pango_layout_get_pixel_size(label, &label_text_width, NULL);
-
-    // right-align against the plot, vertically centered on the line
-    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.6);
-    cairo_move_to(cr, plot_left - label_gap - label_text_width, grid_y - label_height / 2.0);
-
-    pango_cairo_show_layout(cr, label);
-  }
-
+  // y grid + labels at each chart_y_step - 0 / 20 / ... / 100 %
+  draw_y_grid(cr, &fg, label, chart_y_step, &layout);
 
   // x grid + time labels
-
-  // Find the smallest x interval that fits chart_range_secs
-  static const int tick_steps[] = { 15 * 60, 30 * 60, 3600, 2 * 3600, 3 * 3600, 6 * 3600, 12 * 3600 };
-  int tick_step = tick_steps[G_N_ELEMENTS(tick_steps) - 1];
-  for (guint i = 0; i < G_N_ELEMENTS(tick_steps); i++) {
-    if (chart_range_secs / tick_steps[i] <= 6) {
-      tick_step = tick_steps[i];
-      break;
-    }
-  }
-
-  // first tick: round the chart's start time up to a whole step in *local* time
-  GDateTime *now_local = g_date_time_new_now_local();
-  gint64 utc_offset = g_date_time_get_utc_offset(now_local) / G_USEC_PER_SEC;
-  g_date_time_unref(now_local);
-  gint64 range_start = (gint64)now - chart_range_secs;
-  // rounds x up to the next multiple of step
-  gint64 first_tick = ((range_start + utc_offset) / tick_step + 1) * tick_step - utc_offset;
-
-  for (gint64 tick = first_tick; tick <= (gint64)now; tick += tick_step) {
-    double tick_x = plot_left + plot_width * (1.0 - (now - tick) / chart_range_secs);
-    double tick_line_x = (int)tick_x + 0.5;  // same sharp-line trick as the y grid
-
-    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.15);
-    cairo_move_to(cr, tick_line_x, plot_top);
-    cairo_line_to(cr, tick_line_x, plot_top + plot_height);
-    cairo_stroke(cr);
-
-    GDateTime *tick_time = g_date_time_new_from_unix_local(tick);
-    gchar *time_text = g_date_time_format(tick_time, "%-I:%M");  // same style as the bar clock
-    g_date_time_unref(tick_time);
-    pango_layout_set_text(label, time_text, -1);
-    g_free(time_text);
-    int time_text_width;
-    pango_layout_get_pixel_size(label, &time_text_width, NULL);
-
-    // centered under the tick; skip labels that would stick out past the plot
-    double time_text_x = tick_x - time_text_width / 2.0;
-    if (time_text_x < plot_left || time_text_x + time_text_width > w) {
-      continue;
-    }
-    cairo_set_source_rgba(cr, fg.red, fg.green, fg.blue, fg.alpha * 0.6);
-    cairo_move_to(cr, time_text_x, plot_top + plot_height + label_gap);
-    pango_cairo_show_layout(cr, label);
-  }
+  draw_x_grid(cr, &fg, label, current_time, &layout);
 
   g_object_unref(label);
 
   // keep the line out of the label column (old points have x < plot_left)
-  cairo_rectangle(cr, plot_left, 0, plot_width, h);
+  // tell cairo only draw what we calculated for the plots start and end
+  cairo_rectangle(cr, layout.plot_left, 0, layout.plot_width, h);
   cairo_clip(cr);
 
+  // draw the lines
+  draw_chart_line(cr, current_time, &layout);
+
+  // set color and line width
   gdk_cairo_set_source_rgba(cr, &fg);
   cairo_set_line_width(cr, 1.5);
 
-  // draw cairo lines between each charge history point
-  for (guint i = 0; i < charge_history->len; i++) {
-    ChargePoint *p = &g_array_index(charge_history, ChargePoint, i);
-
-    // x calc:
-    // - how long ago data point is => (now - p->time)
-    // - where it fits in our charts x-axis => <> / chart_range_secs
-    // - flip so age 0 (now) lands on the right edge, older points to the left
-    double x = plot_left + plot_width * (1.0 - (now - p->time) / chart_range_secs);  // right edge = now
-                                                                
-    // y calc:
-    // - similar to above x example
-    double y = plot_top + plot_height * (1.0 - p->pct / 100.0);                // top = 100 %
- 
-    //create the line
-    cairo_line_to(cr, x, y);  // first line_to on an empty path acts as move_to
-  }
-
-  // UPower only logs changes: hold the last value out to "now"
-  double last_x, last_y;
-  cairo_get_current_point(cr, &last_x, &last_y);
-  cairo_line_to(cr, w, last_y);
-
-  //draw
+  // tell cairo to actually draw
   cairo_stroke(cr);
 }
 
