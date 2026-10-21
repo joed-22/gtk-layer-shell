@@ -21,14 +21,18 @@ typedef struct {
 
 // chart geometry
 typedef struct {
-  int w;               // full popover widget width
+  int w;               // full popover width
   int label_height;    // height of one axis label
   double label_gap;    // space between a label and the plot
   double plot_left;    // x coord where the plot starts
   double plot_top;     // y coord where the plot starts
   double plot_width;
   double plot_height;
+  int range_secs;      // seconds of history across the x axis (range toggle)
 } ChartLayout;
+
+// UPower charge history, oldest first
+static GArray *charge_history;
 
 #define ICON_MAP_MAX 11
 const char* icon_map_charging[] = {
@@ -57,12 +61,6 @@ const char* icon_map_battery[] = {
   "battery-level-10-symbolic", 
   "battery-level-0-symbolic", 
 };
-
-//Configurable var for how much history chart shows
-static int chart_range_secs = 3 * 3600; // 3 hours
-
-// UPower charge history, oldest first
-static GArray *charge_history;
 
 //TODO can def do this cleaner with some %
 static int get_icon_map_idx(int capacity) {
@@ -312,11 +310,11 @@ static void draw_y_grid(cairo_t *cr, GdkRGBA *fg, PangoLayout *label, int chart_
 // draw_x_grid setups x axis time labels and chart lines
 static void draw_x_grid(cairo_t *cr, GdkRGBA *fg, PangoLayout *label, double current_time, ChartLayout *layout) {
 
-  // Find the smallest x interval that fits chart_range_secs
+  // Find the smallest x interval that fits the chart's range
   static const int tick_steps[] = { 15 * 60, 30 * 60, 3600, 2 * 3600, 3 * 3600, 6 * 3600, 12 * 3600 };
   int tick_step = tick_steps[G_N_ELEMENTS(tick_steps) - 1];
   for (guint i = 0; i < G_N_ELEMENTS(tick_steps); i++) {
-    if (chart_range_secs / tick_steps[i] <= 6) {
+    if (layout->range_secs / tick_steps[i] <= 6) {
       tick_step = tick_steps[i];
       break;
     }
@@ -326,12 +324,12 @@ static void draw_x_grid(cairo_t *cr, GdkRGBA *fg, PangoLayout *label, double cur
   GDateTime *current_time_local = g_date_time_new_now_local();
   gint64 utc_offset = g_date_time_get_utc_offset(current_time_local) / G_USEC_PER_SEC;
   g_date_time_unref(current_time_local);
-  gint64 range_start = (gint64)current_time - chart_range_secs;
+  gint64 range_start = (gint64)current_time - layout->range_secs;
   // rounds x up to the next multiple of step
   gint64 first_tick = ((range_start + utc_offset) / tick_step + 1) * tick_step - utc_offset;
 
   for (gint64 tick = first_tick; tick <= (gint64)current_time; tick += tick_step) {
-    double tick_x = layout->plot_left + layout->plot_width * (1.0 - (current_time - tick) / chart_range_secs);
+    double tick_x = layout->plot_left + layout->plot_width * (1.0 - (current_time - tick) / layout->range_secs);
     double tick_line_x = (int)tick_x + 0.5;  // same sharp-line trick as the y grid
 
     cairo_set_source_rgba(cr, fg->red, fg->green, fg->blue, fg->alpha * 0.15);
@@ -340,7 +338,9 @@ static void draw_x_grid(cairo_t *cr, GdkRGBA *fg, PangoLayout *label, double cur
     cairo_stroke(cr);
 
     GDateTime *tick_time = g_date_time_new_from_unix_local(tick);
-    gchar *time_text = g_date_time_format(tick_time, "%-I:%M");  // same style as the bar clock
+    // midnight ticks show the day instead, so long ranges read "Mon  12:00  Tue"
+    gboolean is_midnight = g_date_time_get_hour(tick_time) == 0 && g_date_time_get_minute(tick_time) == 0;
+    gchar *time_text = g_date_time_format(tick_time, is_midnight ? "%a" : "%-I:%M");  // same style as the bar clock
     g_date_time_unref(tick_time);
     pango_layout_set_text(label, time_text, -1);
     g_free(time_text);
@@ -367,9 +367,9 @@ static void draw_chart_line(cairo_t *cr, double current_time, ChartLayout *layou
 
     // x calc:
     // - how long ago data point is => (now - p->time)
-    // - where it fits in our charts x-axis => <> / chart_range_secs
+    // - where it fits in our charts x-axis => <> / range_secs
     // - flip so age 0 (now) lands on the right edge, older points to the left
-    double x = layout->plot_left + layout->plot_width * (1.0 - (current_time - p->time) / chart_range_secs);  // right edge = now
+    double x = layout->plot_left + layout->plot_width * (1.0 - (current_time - p->time) / layout->range_secs);  // right edge = now
                                                                 
     // y calc:
     // - similar to above x example
@@ -414,6 +414,7 @@ static void draw_chart(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer
   layout.plot_top     = label_height / 2.0;                  // y where the plot starts: room for the top half of the "100" label
   layout.plot_width   = w - layout.plot_left;                // width of plot itself - from plot_left to right edge of widget
   layout.plot_height  = h - layout.plot_top - layout.label_gap - label_height; // height of plot itself
+  layout.range_secs   = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(area), "range_secs"));  // set by the range toggle
   int chart_y_step = 20;                                     // y axis interval
 
   // y grid + labels at each chart_y_step - 0 / 20 / ... / 100 %
@@ -440,6 +441,7 @@ static void draw_chart(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer
   cairo_stroke(cr);
 }
 
+//query and update battery labels
 gboolean update_battery(gpointer user_data) {
   BatteryWidget *w = user_data;
   GtkWidget *label = w->label;
@@ -460,6 +462,16 @@ gboolean update_battery(gpointer user_data) {
   gtk_label_set_text(GTK_LABEL(label), capacity_str);
 
   return G_SOURCE_CONTINUE;
+}
+
+// on range button toggle - switch this chart's x axis time range and redraw
+static void on_range_toggled(GtkToggleButton *button, gpointer chart) {
+  if (!gtk_toggle_button_get_active(button)) {
+    return;
+  }
+  int range_secs = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "range_secs"));
+  g_object_set_data(G_OBJECT(chart), "range_secs", GINT_TO_POINTER(range_secs));
+  gtk_widget_queue_draw(chart);
 }
 
 int setup_battery(GtkWidget *root_box) {
@@ -506,6 +518,33 @@ int setup_battery(GtkWidget *root_box) {
   gtk_box_append(GTK_BOX(header), header_pct);
   gtk_box_append(GTK_BOX(header), header_rate);
   gtk_box_append(GTK_BOX(header), header_time);
+
+  // range toggle [3h|12h|48h] - grouped toggle buttons, only one active at a time
+  GtkWidget *range_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_add_css_class(range_box, "battery-range");
+  gtk_widget_set_valign(range_box, GTK_ALIGN_CENTER);
+  static const int range_hours[] = { 3, 12, 48 };
+  GtkWidget *first_button = NULL;
+  for (guint i = 0; i < G_N_ELEMENTS(range_hours); i++) {
+    char range_text[8];
+    snprintf(range_text, sizeof(range_text), "%dh", range_hours[i]);
+    GtkWidget *button = gtk_toggle_button_new_with_label(range_text);
+    gtk_widget_set_focusable(button, FALSE);
+    // save range in seconds to button g object
+    g_object_set_data(G_OBJECT(button), "range_secs", GINT_TO_POINTER(range_hours[i] * 3600));
+
+    // save ptr to first button ... add remaining btns to group
+    if (i == 0) {
+      first_button = button;
+    } else {
+      gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(button), GTK_TOGGLE_BUTTON(first_button));
+    }
+    g_signal_connect(button, "toggled", G_CALLBACK(on_range_toggled), chart);
+    gtk_box_append(GTK_BOX(range_box), button);
+  }
+  gtk_box_append(GTK_BOX(header), range_box);
+
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(first_button), TRUE);
 
   g_object_set_data(G_OBJECT(chart), "header_pct", header_pct);
   g_object_set_data(G_OBJECT(chart), "header_rate", header_rate);

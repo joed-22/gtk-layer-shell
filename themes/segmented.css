@@ -247,6 +247,30 @@ window.mon-dp-1 {
     font-size: 0.85em;
 }
 
+/* range toggle: one small pill, active segment tinted like the active workspace */
+.battery-range {
+    background-color: alpha(white, 0.06);
+    border-radius: 999px;
+    padding: 1px;
+}
+
+.battery-range > button {
+    min-height: 0;
+    min-width: 0;
+    padding: 0.05em 0.55em;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    box-shadow: none;
+    color: alpha(white, 0.6);
+    font-size: 0.8em;
+}
+
+.battery-range > button:checked {
+    background-color: alpha(@accent, 0.2);
+    color: @accent;
+}
+
 /* modules sit closer together in the tray */
 .box-right .box-module {
     padding: 0 0.35em;

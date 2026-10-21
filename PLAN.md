@@ -103,9 +103,16 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
         - [x] c. x time ticks (2026-10-12; "nice" step list, ≤ 6 ticks, aligned to local time, `%-I:%M`)
         - [x] d. header (2026-10-12; % + rate pill colored by state + time left right-aligned): %/h over the last hour (same state only, ≥ 10 min of data); time left computed
               from that rate (not UPower TimeToEmpty: jumpy, and would disagree with the shown rate)
-        - [ ] e. range toggle: 3 GtkToggleButtons grouped (`gtk_toggle_button_set_group`), default 3 h
-        - [ ] f. NEXT — hover (snap to each point; hover x can be a static, only one popover is open): `GtkEventControllerMotion` on the chart → x back to a time, find the
-              nearest point, draw a dot + "4:37 · 62%" readout; `queue_draw` on motion/leave
+        - [x] e. range toggle (2026-10-20; 3 GtkToggleButtons grouped, default 3 h). Range is per
+              chart (`ChartLayout.range_secs`, read from the chart's "range_secs" object data),
+              not a global, so two bars don't share it. Midnight x ticks show the day ("Mon")
+              so 48 h doesn't read "12:00 12:00 12:00".
+        - [ ] f. state-change markers (goal changed 2026-10-20: was free hover over every point).
+              Mark only the points where the state changes (plugged in / unplugged / full):
+              while walking charge_history in draw_chart_line, compare each point's state to the
+              previous one → small `cairo_arc` dot there (maybe a short "4:37 · 62%" label, or
+              colored by the new state). Optional later: hover snaps only to these markers
+              (`GtkEventControllerMotion`, nearest marker within a few px).
         - [ ] g. rate accuracy TODOs (works as-is; rate is a ±1–2 %/h trend, not exact):
               - "to full" uses 100, but the ThinkPad stops at 90 (charge_control_end_threshold,
                 start 85 — ~/Notes/battery.md). Read the threshold, show "to 90%".
@@ -168,3 +175,5 @@ CSS on file change (GFileMonitor) so the bar recolors live.
 - 2026-10-10 — 6.1 a+b done (line, y grid). TODOs: 6.1f chart hover, section 7 vim keys.
 - 2026-10-12 — 6.1 d done (header + rate pill). Next: f hover, then e range toggle. Added g (rate
   accuracy TODOs), section 8 (theming), popover edge-hang moved to "later". Nothing committed yet.
+- 2026-10-20 — 6.1 e done (range toggle, day names on midnight ticks). 6.1 f goal changed:
+  highlight state-change points instead of hover over every point.
