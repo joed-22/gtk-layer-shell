@@ -39,7 +39,17 @@ See the sketch in the 2026-09-27 chat, or: static `labels` array, `update()` loo
 Hyprland layout (see ~/.config/hypr/hyprland/monitors.lua): 1–9 on the external,
 10–15 on the laptop; laptop-only → everything on the laptop.
 - [ ] 2.1 "Too big!" — `NUM_WORKSPACES` is 10, so workspaces 10–15 overflow the button array
+      (also lift the `id <= 10` checks in `init_workspaces()`)
 - [ ] 2.2 Each bar shows only its own monitor's workspaces
+      (`j/workspaces` has a `monitor` field, e.g. "eDP-1" → match `Monitor.connector_name`)
+- [x] 2.3 `init_workspaces()` reads JSON via `hypr_get_json()` (2026-12-22): Hyprland 0.57 changed
+      the text reply "workspace ID 1" → "workspace 1", so no buttons showed after a bar restart.
+- [ ] 2.4 `add_workspace()`: same switch, before re-enabling its button (main.c). Collect used ids
+      from `hypr_get_json("j/workspaces")`, pick the lowest free one, then focus it with
+      `change_workspace(NULL, GINT_TO_POINTER(id))` instead of its own connect/write/read
+      (which never closes the second socket). Do nothing if none is free (today it sends -1).
+      - rule: questions → `hypr_get_json("j/...")`; actions (`dispatch`) stay on
+        `hypr_send_cmd()`; the event socket is plain `EVENT>>DATA` text, no JSON there.
 
 ## 4. OSD module (future) — replaces mako's OSD bar
 Wanted look: `<symbol> [thin bar]`, symbol OUTSIDE the bar, under the top-bar, animated fill
@@ -218,3 +228,5 @@ CSS on file change (GFileMonitor) so the bar recolors live.
   highlight state-change points instead of hover over every point.
 - 2026-12-14 — 6.1 f dots done (uncommitted). 6.1 g parked; moving on to sound (6.2/6.3).
 - 2026-12-22 — added 6.1 h (charger volts/amps/watts in the battery popover), not started.
+- 2026-12-22 — workspaces missing after deploy: Hyprland 0.57 reply format. 2.3 done (JSON,
+  uncommitted), added 2.4 (`add_workspace()`).

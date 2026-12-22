@@ -3,6 +3,7 @@
 #include "gdk/gdk.h"
 #include "glib-object.h"
 #include "glib.h"
+#include <json-glib/json-glib.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -70,6 +71,32 @@ static int hypr_send_cmd(char* cmd, char* resp_buf, int resp_length) {
 
   return 0;
 } 
+
+// sends a "j/..." cmd and returns the parsed reply (NULL on failure)
+// caller must json_node_unref
+static JsonNode *hypr_get_json(char *cmd) {
+  int hypr_sock = hypr_connect(HYPR_REQ_SOCKET_NAME);
+  if (hypr_sock == -1) {
+    return NULL;
+  }
+  write(hypr_sock, cmd, strlen(cmd));
+
+  // read until hyprland closes the socket
+  GString *resp = g_string_new(NULL);
+  char buf[4096];
+  int n;
+  while ((n = read(hypr_sock, buf, sizeof(buf))) > 0) {
+    g_string_append_len(resp, buf, n);
+  }
+  close(hypr_sock);
+
+  JsonNode *root = json_from_string(resp->str, NULL);
+  if (!root) {
+    log_msg("Bad JSON from hypr for %s: %s\n", cmd, resp->str);
+  }
+  g_string_free(resp, TRUE);
+  return root;
+}
 
 void change_workspace(GtkButton* self, gpointer user_data) {
   int ws_num = GPOINTER_TO_INT(user_data);
@@ -397,37 +424,31 @@ gpointer hypr_event_listener(gpointer data) {
 }
 
 void init_workspaces() {
-
-  char response[4096];
-  int ret = hypr_send_cmd("workspaces", response, sizeof(response));
-  if (ret < 0) {
-    return;
-  }
-
-  // Weird check for 0/ 10
-  char search[16];
-  snprintf(search, sizeof(search), "workspace ID %d", 10);
-  if (strstr(response, search)) {
-    show_workspace_on_all_monitors(0);
-  }
-
-  for (int i = 0; i < NUM_WORKSPACES; i++) {
-    char search[16];
-    snprintf(search, sizeof(search), "workspace ID %d", i);
-    if (strstr(response, search)) {
-      show_workspace_on_all_monitors(i);
+  // show a button for each workspace that already exists
+  JsonNode *root = hypr_get_json("j/workspaces");
+  if (root && JSON_NODE_HOLDS_ARRAY(root)) {
+    JsonArray *list = json_node_get_array(root);
+    for (guint i = 0; i < json_array_get_length(list); i++) {
+      JsonObject *ws = json_array_get_object_element(list, i);
+      int id = json_object_get_int_member_with_default(ws, "id", -1);
+      // special/named workspaces have negative ids
+      if (id >= 1 && id <= 10) {
+        show_workspace_on_all_monitors(id);
+      }
     }
   }
+  g_clear_pointer(&root, json_node_unref);
 
-  ret = hypr_send_cmd("activeworkspace", response, sizeof(response));
-  log_msg("Init active %s\n\n\n", response);
-
-  int active_workspace_id;
-  sscanf(response, "workspace ID %d", &active_workspace_id);
-
-  active_workspace = active_workspace_id;
-  set_active_workspace_on_all_monitors(active_workspace_id);
-
+  // highlight the active one
+  root = hypr_get_json("j/activeworkspace");
+  if (root && JSON_NODE_HOLDS_OBJECT(root)) {
+    int id = json_object_get_int_member_with_default(json_node_get_object(root), "id", -1);
+    if (id >= 1 && id <= 10) {
+      active_workspace = id;
+      set_active_workspace_on_all_monitors(id);
+    }
+  }
+  g_clear_pointer(&root, json_node_unref);
 }
 
 void show_workspace_on_all_monitors(int ws_num) {
