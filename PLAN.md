@@ -107,26 +107,65 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
               chart (`ChartLayout.range_secs`, read from the chart's "range_secs" object data),
               not a global, so two bars don't share it. Midnight x ticks show the day ("Mon")
               so 48 h doesn't read "12:00 12:00 12:00".
-        - [ ] f. state-change markers (goal changed 2026-10-20: was free hover over every point).
+        - [x] f. state-change markers (dots in 2026-12-14, `draw_state_markers()`; label, color by
+              new state and hover deferred). Goal changed 2026-10-20: was free hover over every point.
               Mark only the points where the state changes (plugged in / unplugged / full):
               while walking charge_history in draw_chart_line, compare each point's state to the
               previous one → small `cairo_arc` dot there (maybe a short "4:37 · 62%" label, or
               colored by the new state). Optional later: hover snaps only to these markers
               (`GtkEventControllerMotion`, nearest marker within a few px).
-        - [ ] g. rate accuracy TODOs (works as-is; rate is a ±1–2 %/h trend, not exact):
+        - [ ] g. (parked 2026-12-14, moved on to sound) rate accuracy TODOs (works as-is; rate is a ±1–2 %/h trend, not exact):
               - "to full" uses 100, but the ThinkPad stops at 90 (charge_control_end_threshold,
                 start 85 — ~/Notes/battery.md). Read the threshold, show "to 90%".
               - round time left to what the data supports ("~2h", "2h 15m"), not "2h 04m".
               - known limits, leave alone: 1 % UPower steps (±1 %/h over 1 h, ±6 %/h at the
                 10 min minimum), 1 h average lags load changes, fuel gauge non-linear near 0.
-- [ ] 6.2 Sound — popover with two tabs (`GtkStack` + `GtkStackSwitcher`); Devices tab first
-      - list: `pactl -f json list sinks` (async `GSubprocess`, like bluetooth's `bluetoothctl`)
-        → per output: radio for default + `description` + `GtkScale` for volume.
-      - set: `pactl set-sink-volume <name> <n>%`, `pactl set-default-sink <name>`;
-        current default from `pactl get-default-sink`.
+        - [ ] h. charger info (added 2026-12-22): a line in the popover, only while plugged in, e.g.
+              `38 W into battery · charger 20 V × 3.25 A (65 W)`. Read /sys on popover "show".
+              - live watts: `/sys/class/power_supply/BAT0/power_now` (µW → / 1e6). This is only what
+                goes into the battery, not what the laptop itself uses. On battery it's the drain.
+              - charger: `/sys/class/power_supply/ucsi-source-psy-USBC000:00N/` with `online` = 1
+                (one dir per USB-C port, so check both 001 and 002): `voltage_now` (µV) and
+                `current_now` (µA), both / 1e6. V × A = watts.
+              - that's the USB-PD deal (the limit agreed with the charger), not a live measurement;
+                there's no live reading of total watts from the wall/charger.
+              - don't use BAT0 `voltage_now` for this: that's the battery's own voltage (~11.8 V).
+              - `online` = 1 only means something is plugged in, not that it charges. Weak non-PD charger
+                (2026-12-22): online 1, 5 V, `current_now` 0, `AC/online` 0, BAT0 still Discharging.
+                So `current_now` = 0 → no V × A; show "weak charger, not charging" if Discharging.
+              - seen 2026-12-22: 20 V × 3.25 A = 65 W deal, 38 W into the battery at 19 %.
+- [ ] 6.2 Sound — Devices tab (wants written 2026-12-14)
+      Left click → popover, right click → pavucontrol (same routing as battery).
+      Data: `pactl -f json …` via async `GSubprocess`, parsed with json-glib (new pkg-config
+      entry `json-glib-1.0`; already installed, GTK pulls it in). Refresh on popover "show".
+      Look:
+      ```
+      Output
+      (•) Ryzen HD Audio Speaker   [🔊] ━━━━━━━●━━━ 65
+      ( ) USB Headset              [🔇] ━━━●━━━━━━━ 30
+      Input
+      (•) Ryzen HD Audio Mic       [🎤] ━━━━━●━━━━━ 50
+      ```
+      - [ ] a. click routing + popover with an "Output" heading (no data yet)
+      - [ ] b. list outputs: `pactl -f json list sinks` → one label per sink (`description`)
+      - [ ] c. one-click default: each row a radio (`GtkCheckButton` group), checked = default
+            (`pactl get-default-sink`); toggled → `pactl set-default-sink <name>`
+      - [ ] d. volume slider per row: `GtkScale` 0–100, value from `volume.front-left.value_percent`;
+            "value-changed" → `pactl set-sink-volume <name> <n>%`
+      - [ ] e. mute button per row: `GtkToggleButton` with icon, from `mute`;
+            → `pactl set-sink-mute <name> 0|1`
+      - [ ] f. inputs: same rows from `pactl -f json list sources`, skipping monitors
+            (`monitor_of_sink` set / name ends in `.monitor`); `set-default-source`,
+            `set-source-volume`, `set-source-mute`. Make the row builder take sink/source.
 - [ ] 6.3 Sound — Applications tab
-      - list: `pactl -f json list sink-inputs` → `properties["application.name"]` + volume slider.
-      - set: `pactl set-sink-input-volume <index> <n>%`. Empty state: "Nothing playing".
+      - [ ] a. tabs: `GtkStack` + `GtkStackSwitcher` ("Devices" | "Apps"), 6.2 moves into Devices
+      - [ ] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider
+            + mute (`set-sink-input-volume <index> <n>%`, `set-sink-input-mute <index> 0|1`).
+            Empty state: "Nothing playing".
+      - [ ] c. output per app (if simple): `GtkDropDown` of sink descriptions, selected = the
+            input's `sink` index → `pactl move-sink-input <index> <sink name>`
+      - later: live updates via `pactl subscribe` (sliders follow outside changes, drops the
+        250 ms bar poll); bar icon shows muted/low/high.
 - [ ] 6.4 Bluetooth — paired devices + connect, "add" = scan
       - list: BlueZ on the system bus, `org.freedesktop.DBus.ObjectManager.GetManagedObjects`
         on `org.bluez` → objects with `org.bluez.Device1`, `Paired = true`: `Alias`, `Connected`.
@@ -177,3 +216,5 @@ CSS on file change (GFileMonitor) so the bar recolors live.
   accuracy TODOs), section 8 (theming), popover edge-hang moved to "later". Nothing committed yet.
 - 2026-10-20 — 6.1 e done (range toggle, day names on midnight ticks). 6.1 f goal changed:
   highlight state-change points instead of hover over every point.
+- 2026-12-14 — 6.1 f dots done (uncommitted). 6.1 g parked; moving on to sound (6.2/6.3).
+- 2026-12-22 — added 6.1 h (charger volts/amps/watts in the battery popover), not started.
