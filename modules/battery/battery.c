@@ -358,6 +358,25 @@ static void draw_x_grid(cairo_t *cr, GdkRGBA *fg, PangoLayout *label, double cur
   }
 }
 
+// draw_state_markers puts a dot wherever the charge state changes (plugged in, unplugged, full)
+static void draw_state_markers(cairo_t *cr, GdkRGBA *fg, double current_time, ChartLayout *layout) {
+  for (guint i = 1; i < charge_history->len; i++) {
+    ChargePoint *prev = &g_array_index(charge_history, ChargePoint, i - 1);
+    ChargePoint *p = &g_array_index(charge_history, ChargePoint, i);
+    if (p->state == prev->state) {
+      continue;
+    }
+
+    // same x/y calc as draw_chart_line
+    double x = layout->plot_left + layout->plot_width * (1.0 - (current_time - p->time) / layout->range_secs);
+    double y = layout->plot_top + layout->plot_height * (1.0 - p->pct / 100.0);
+
+    cairo_new_sub_path(cr);                 // new path to not connect this dot to prev one
+    cairo_arc(cr, x, y, 3.0, 0, 2 * G_PI);  // full circle radius 3 px
+  }
+  gdk_cairo_set_source_rgba(cr, fg);
+  cairo_fill(cr);
+}
 
 // draw_chart_line calcs (x,y) for each charge point and draws the cairo line chart 
 static void draw_chart_line(cairo_t *cr, double current_time, ChartLayout *layout) {
@@ -437,8 +456,11 @@ static void draw_chart(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer
   gdk_cairo_set_source_rgba(cr, &fg);
   cairo_set_line_width(cr, 1.5);
 
-  // tell cairo to actually draw
+  // tell cairo to actually draw chart
   cairo_stroke(cr);
+
+  // draw state change markers
+  draw_state_markers(cr, &fg, current_time, &layout);
 }
 
 //query and update battery labels
