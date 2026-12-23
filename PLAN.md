@@ -164,9 +164,11 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
             "value-changed" → `pactl set-sink-volume <name> <n>%`
       - [x] e. mute button per row: `GtkToggleButton` with icon, from `mute`;
             → `pactl set-sink-mute <name> 0|1`
-      - [ ] f. inputs: same rows from `pactl -f json list sources`, skipping monitors
+      - [x] f. inputs: same rows from `pactl -f json list sources`, skipping monitors
             (`monitor_of_sink` set / name ends in `.monitor`); `set-default-source`,
             `set-source-volume`, `set-source-mute`. Make the row builder take sink/source.
+      - [ ] f2. tabs (decided 2026-12-23): Output | Input now, Apps added in 6.3. `GtkStack` +
+            `GtkStackSwitcher`, tab names replace the headings. Do before g.
       - [ ] g. organize sound code (added 2026-12-23): after f, before 6.3 adds more. No behavior change.
             - split the file: `sound.c` keeps the bar part (label, scroll, wpctl poll, `setup_sound`);
               new `sound_popover.c/.h` gets the popover part, with one public function,
@@ -183,7 +185,7 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
             - block our own handlers while setting values (`g_signal_handlers_block_by_func`), so an
               update isn't sent back to pactl.
 - [ ] 6.3 Sound — Applications tab
-      - [ ] a. tabs: `GtkStack` + `GtkStackSwitcher` ("Devices" | "Apps"), 6.2 moves into Devices
+      - [ ] a. add "Apps" as the third tab next to Output | Input (tabs themselves: 6.2 f2)
       - [ ] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider
             + mute (`set-sink-input-volume <index> <n>%`, `set-sink-input-mute <index> 0|1`).
             Empty state: "Nothing playing".

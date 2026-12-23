@@ -319,12 +319,6 @@ static void fetch_devices(GtkWidget *popover, gpointer list_box) {
   g_object_unref(proc);
 }
 
-static GtkWidget *heading_new(const char *title) {
-  GtkWidget *heading = gtk_label_new(title);
-  gtk_label_set_xalign(GTK_LABEL(heading), 0); //left-align
-  return heading;
-}
-
 // empty box that fetch_devices fills. type = "sink" or "source"
 static GtkWidget *device_list_new(const char *type) {
   GtkWidget *list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
@@ -335,16 +329,23 @@ static GtkWidget *device_list_new(const char *type) {
 int setup_sound(GtkWidget *root_box) {
   GtkWidget *sound_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
 
-  // Hanging popover on click: a heading + device list for outputs, then for inputs
+  // Hanging popover on click - one tab per device list
+  GtkWidget *output_list = device_list_new("sink");
+  GtkWidget *input_list  = device_list_new("source");
+
+  // stack holds the pages and shows one at a time
+  GtkWidget *tab_pages = gtk_stack_new();
+  gtk_stack_add_titled(GTK_STACK(tab_pages), output_list, "output", "Output");
+  gtk_stack_add_titled(GTK_STACK(tab_pages), input_list,  "input",  "Input");
+  gtk_stack_set_vhomogeneous(GTK_STACK(tab_pages), FALSE);  // height fits the current page/tab, not bound to the tallest
+
+  // row of tab buttons, one per page
+  GtkWidget *tab_buttons = gtk_stack_switcher_new();
+  gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(tab_buttons), GTK_STACK(tab_pages));
+
   GtkWidget *popover_content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-  GtkWidget *output_heading  = heading_new("Output");
-  GtkWidget *output_list     = device_list_new("sink");
-  GtkWidget *input_heading   = heading_new("Input");
-  GtkWidget *input_list      = device_list_new("source");
-  gtk_box_append(GTK_BOX(popover_content), output_heading);
-  gtk_box_append(GTK_BOX(popover_content), output_list);
-  gtk_box_append(GTK_BOX(popover_content), input_heading);
-  gtk_box_append(GTK_BOX(popover_content), input_list);
+  gtk_box_append(GTK_BOX(popover_content), tab_buttons);
+  gtk_box_append(GTK_BOX(popover_content), tab_pages);
 
   // Create popover - on open: request both device lists
   GtkWidget *popover = module_popover_new(sound_box, popover_content);
