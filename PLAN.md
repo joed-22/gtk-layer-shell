@@ -156,17 +156,25 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
       Input
       (•) Ryzen HD Audio Mic       [🎤] ━━━━━●━━━━━ 50
       ```
-      - [ ] a. click routing + popover with an "Output" heading (no data yet)
-      - [ ] b. list outputs: `pactl -f json list sinks` → one label per sink (`description`)
-      - [ ] c. one-click default: each row a radio (`GtkCheckButton` group), checked = default
+      - [x] a. click routing + popover with an "Output" heading (no data yet)
+      - [x] b. list outputs: `pactl -f json list sinks` → one label per sink (`description`)
+      - [x] c. one-click default: each row a radio (`GtkCheckButton` group), checked = default
             (`pactl get-default-sink`); toggled → `pactl set-default-sink <name>`
-      - [ ] d. volume slider per row: `GtkScale` 0–100, value from `volume.front-left.value_percent`;
+      - [x] d. volume slider per row: `GtkScale` 0–100, value from `volume.front-left.value_percent`;
             "value-changed" → `pactl set-sink-volume <name> <n>%`
       - [ ] e. mute button per row: `GtkToggleButton` with icon, from `mute`;
             → `pactl set-sink-mute <name> 0|1`
       - [ ] f. inputs: same rows from `pactl -f json list sources`, skipping monitors
             (`monitor_of_sink` set / name ends in `.monitor`); `set-default-source`,
             `set-source-volume`, `set-source-mute`. Make the row builder take sink/source.
+      - [ ] g. organize sound code (added 2026-12-23): after f, before 6.3 adds more. No behavior change.
+            - split the file: `sound.c` keeps the bar part (label, scroll, wpctl poll, `setup_sound`);
+              new `sound_popover.c/.h` gets the popover part, with one public function,
+              `GtkWidget *sound_popover_new(GtkWidget *parent)`. Makefile already picks up new .c files.
+            - one helper for the repeated "spawn pactl, unref" block in the radio/slider/mute callbacks.
+            - break up `setup_sink_list_item`: one function per widget (radio, slider, mute button),
+              and it just puts them together.
+            - order each file by call flow, helpers above the functions that use them.
 - [ ] 6.3 Sound — Applications tab
       - [ ] a. tabs: `GtkStack` + `GtkStackSwitcher` ("Devices" | "Apps"), 6.2 moves into Devices
       - [ ] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider
@@ -230,3 +238,5 @@ CSS on file change (GFileMonitor) so the bar recolors live.
 - 2026-12-22 — added 6.1 h (charger volts/amps/watts in the battery popover), not started.
 - 2026-12-22 — workspaces missing after deploy: Hyprland 0.57 reply format. 2.3 done (JSON,
   uncommitted), added 2.4 (`add_workspace()`).
+- 2026-12-23 — 6.2 a–d done (d uncommitted). Starting 6.2 e (mute button). Added 6.2 g (organize
+  sound code). Functionality first (6.2, 6.3), styling after.

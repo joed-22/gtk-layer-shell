@@ -132,37 +132,102 @@ static void on_sound_released(GtkGestureClick *g, int n, double x, double y, gpo
   }
 }
 
+// output item clicked - make that sink the default output
+static void on_output_toggled(GtkCheckButton *row, gpointer user_data) {
+  if (!gtk_check_button_get_active(row)) return;  // the row being switched off fires too
+
+  const char *name = g_object_get_data(G_OBJECT(row), "sink_name");
+  GSubprocess *proc = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, NULL,
+      "pactl", "set-default-sink", name, NULL);
+  if (proc) g_object_unref(proc);
+}
+
+// sink_volume reads the first channel's volume, ex: "volume": {"front-left": {"value_percent": "65%"}}
+static int sink_volume(JsonObject *sink) {
+  JsonObject *channels = json_object_get_object_member(sink, "volume");
+  GList *names = json_object_get_members(channels);  // "front-left", "front-right", or just "mono"
+  if (!names) return 0;
+
+  JsonObject *channel = json_object_get_object_member(channels, names->data);
+  g_list_free(names);
+  return atoi(json_object_get_string_member(channel, "value_percent"));  // atoi stops at the '%'
+}
+
+// slider moved: set that sink's volume
+static void on_volume_changed(GtkRange *slider, gpointer user_data) {
+  const char *name = g_object_get_data(G_OBJECT(slider), "sink_name");
+  char *percent = g_strdup_printf("%d%%", (int)gtk_range_get_value(slider));  // ex: "65%"
+
+  GSubprocess *proc = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, NULL,
+      "pactl", "set-sink-volume", name, percent, NULL);
+  if (proc) g_object_unref(proc);
+  g_free(percent);
+}
+
+// setup a list itme in the sound popover.
+// Each item in list is a sink name, volume slider, and radio toggle button
+static void setup_sink_list_item(GtkBox *list_box, JsonObject *sink, const char *default_name, GtkCheckButton **prev_list_item) {
+  const char *sink_desc = json_object_get_string_member(sink, "description");
+  const char *sink_name = json_object_get_string_member(sink, "name");
+
+  GtkWidget *row = gtk_check_button_new_with_label(sink_desc);
+
+  // join the button group of the prev list item
+  gtk_check_button_set_group(GTK_CHECK_BUTTON(row), *prev_list_item); // NULL for the first row - no group yet
+  *prev_list_item = GTK_CHECK_BUTTON(row);
+
+  // set current default device as active
+  gtk_check_button_set_active(GTK_CHECK_BUTTON(row), g_str_equal(sink_name, default_name));
+
+  //store a copy of the name on the row, so we can use it later when toggling
+  g_object_set_data_full(G_OBJECT(row), "sink_name", g_strdup(sink_name), g_free); 
+
+  g_signal_connect(row, "toggled", G_CALLBACK(on_output_toggled), NULL);
+
+  gtk_box_append(list_box, row);
+
+  // volume slider under the radio, starting at the sink's current volume
+  GtkWidget *slider = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
+  gtk_range_set_value(GTK_RANGE(slider), sink_volume(sink));
+  g_object_set_data_full(G_OBJECT(slider), "sink_name", g_strdup(sink_name), g_free);
+  g_signal_connect(slider, "value-changed", G_CALLBACK(on_volume_changed), NULL);
+  gtk_box_append(list_box, slider);
+}
+
 // runs when pactl finishes: parse output and rebuild the list of output devices
 static void on_sinks_done(GObject *src, GAsyncResult *res, gpointer list_box) {
-  char *out = NULL;
+  char *pactl_output = NULL;
 
-  //put pactl cmd output to "out"
-  g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &out, NULL, NULL);
-  if (!out) { g_object_unref(list_box); return; }
+  //put pactl cmd output to "pactl_output"
+  g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &pactl_output, NULL, NULL);
+  if (!pactl_output) { g_object_unref(list_box); return; }
 
   // clear rows from last time the popover opened
   GtkWidget *child;
   while ((child = gtk_widget_get_first_child(list_box)))
     gtk_box_remove(GTK_BOX(list_box), child);
 
-  // parse pactl output
+  // parse out default sink name from first line. everything after is json sinks list
+  char *json = strchr(pactl_output, '\n');
+  if (!json) { g_free(pactl_output); g_object_unref(list_box); return; }
+  *json++ = '\0';  // end the name here, step past the newline
+  const char *default_name = pactl_output;  // now just line 1
+
+  GtkCheckButton *radio_group = NULL;  // keep a ptr to previous list item, so we can join as radio group later
+
+  // parse pactl sinks json output:
   JsonParser *parser = json_parser_new();
-  if (json_parser_load_from_data(parser, out, -1, NULL)) { //-1 -> data is null-terminated
+  if (json_parser_load_from_data(parser, json, -1, NULL)) { // -1 -> data is null-terminated
     JsonArray *sinks = json_node_get_array(json_parser_get_root(parser));
 
     for (guint i = 0; i < json_array_get_length(sinks); i++) {
       JsonObject *sink = json_array_get_object_element(sinks, i);
-      const char *desc = json_object_get_string_member(sink, "description");
-      // const char *name = json_object_get_string_member(sink, "name");
-
-      GtkWidget *row = gtk_label_new(desc);
-      gtk_label_set_xalign(GTK_LABEL(row), 0);
-      gtk_box_append(GTK_BOX(list_box), row);
+      setup_sink_list_item(GTK_BOX(list_box), sink, default_name, &radio_group);
     }
   }
 
   g_object_unref(parser);
-  g_free(out);
+  g_free(pactl_output);
   g_object_unref(list_box);
 }
 
@@ -170,7 +235,7 @@ static void on_sinks_done(GObject *src, GAsyncResult *res, gpointer list_box) {
 static void fetch_sinks(GtkWidget *popover, gpointer list_box) {
   GSubprocess *proc = g_subprocess_new(
       G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
-      "pactl", "-f", "json", "list", "sinks", NULL); //pactl -f json list sinks
+      "sh", "-c", "pactl get-default-sink; pactl -f json list sinks", NULL); // sh -c run both commands as one process, still only one callback.
   if (!proc) return;
 
   g_subprocess_communicate_utf8_async(proc, NULL, NULL, on_sinks_done,
