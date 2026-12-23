@@ -88,6 +88,10 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
         module box — `gtk_popover_set_pointing_to()` with the box rect stretched down to the bar
         bottom (`gtk_widget_compute_point(bar, box, …)`), computed on click. Code is in the
         2026-10-12 chat. Optional CSS: `border-top: none; border-radius: 0 0 8px 8px`.
+File pattern for every popover (decided 2026-12-23, sound is the example): `foo.c` keeps the bar part,
+`foo_popover.c/.h` has the popover with one public function `foo_popover_new(GtkWidget *parent)`, everything
+else `static`. Small ones (clock, 46 lines) stay in one file.
+
 - [ ] 6.1 Battery — charge chart (read-only, easiest: learn popover + cairo here)
       Look:
       ```
@@ -144,6 +148,12 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
                 (2026-12-22): online 1, 5 V, `current_now` 0, `AC/online` 0, BAT0 still Discharging.
                 So `current_now` = 0 → no V × A; show "weak charger, not charging" if Discharging.
               - seen 2026-12-22: 20 V × 3.25 A = 65 W deal, 38 W into the battery at 19 %.
+        - [ ] i. split into `battery_popover.c/.h` (added 2026-12-23), same pattern as sound. No behavior change.
+              - moves: chart, UPower history, header, range toggle. `setup_battery` keeps icon + label.
+              - both files need `get_battery_capacity()` / `get_battery_status()`: keep them in battery.c,
+                drop `static`, declare them in battery.h.
+              - break the popover part of `setup_battery` into builders: `chart_new`, `header_new`,
+                `range_toggle_new`.
 - [ ] 6.2 Sound — Devices tab (wants written 2026-12-14)
       Left click → popover, right click → pavucontrol (same routing as battery).
       Data: `pactl -f json …` via async `GSubprocess`, parsed with json-glib (new pkg-config
@@ -167,7 +177,7 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
       - [x] f. inputs: same rows from `pactl -f json list sources`, skipping monitors
             (`monitor_of_sink` set / name ends in `.monitor`); `set-default-source`,
             `set-source-volume`, `set-source-mute`. Make the row builder take sink/source.
-      - [ ] f2. tabs (decided 2026-12-23): Output | Input now, Apps added in 6.3. `GtkStack` +
+      - [x] f2. tabs (decided 2026-12-23): Output | Input now, Apps added in 6.3. `GtkStack` +
             `GtkStackSwitcher`, tab names replace the headings. Do before g.
       - [ ] g. organize sound code (added 2026-12-23): after f, before 6.3 adds more. No behavior change.
             - split the file: `sound.c` keeps the bar part (label, scroll, wpctl poll, `setup_sound`);
