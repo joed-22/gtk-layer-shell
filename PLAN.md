@@ -162,7 +162,7 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
             (`pactl get-default-sink`); toggled → `pactl set-default-sink <name>`
       - [x] d. volume slider per row: `GtkScale` 0–100, value from `volume.front-left.value_percent`;
             "value-changed" → `pactl set-sink-volume <name> <n>%`
-      - [ ] e. mute button per row: `GtkToggleButton` with icon, from `mute`;
+      - [x] e. mute button per row: `GtkToggleButton` with icon, from `mute`;
             → `pactl set-sink-mute <name> 0|1`
       - [ ] f. inputs: same rows from `pactl -f json list sources`, skipping monitors
             (`monitor_of_sink` set / name ends in `.monitor`); `set-default-source`,
@@ -171,10 +171,17 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
             - split the file: `sound.c` keeps the bar part (label, scroll, wpctl poll, `setup_sound`);
               new `sound_popover.c/.h` gets the popover part, with one public function,
               `GtkWidget *sound_popover_new(GtkWidget *parent)`. Makefile already picks up new .c files.
-            - one helper for the repeated "spawn pactl, unref" block in the radio/slider/mute callbacks.
-            - break up `setup_sink_list_item`: one function per widget (radio, slider, mute button),
-              and it just puts them together.
+            - done early, 2026-12-23: `Sink` struct (JSON → Sink → widgets), `run_pactl()` helper,
+              one function per widget (`radio_new`, `mute_button_new`, `slider_new`).
             - order each file by call flow, helpers above the functions that use them.
+      - [ ] h. live updates (added 2026-12-23): volume keys / mute key don't show in an open popover,
+            because it only reads pactl on "show". Do after g, before 6.3 (apps need it too).
+            - keep `pactl subscribe` running while the popover is open; it prints a line per change
+              (`Event 'change' on sink #60`). On a sink/source line, fetch again.
+            - update the existing widgets, don't rebuild the rows: dragging a slider also causes events,
+              and a rebuild would destroy the slider mid-drag. `Sink` keeps pointers to its widgets.
+            - block our own handlers while setting values (`g_signal_handlers_block_by_func`), so an
+              update isn't sent back to pactl.
 - [ ] 6.3 Sound — Applications tab
       - [ ] a. tabs: `GtkStack` + `GtkStackSwitcher` ("Devices" | "Apps"), 6.2 moves into Devices
       - [ ] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider
