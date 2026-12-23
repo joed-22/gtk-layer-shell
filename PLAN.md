@@ -208,6 +208,48 @@ Start each popover as "refresh when opened"; live updates later (fits with secti
         NetworkManager asks nm-applet for the password (its dialog), so no password UI here.
       - scan button: `nm_device_wifi_request_scan_async()`; list follows
         `access-point-added` / `access-point-removed`.
+- [ ] 6.6 Media — now playing + controls (added 2026-12-23)
+      Model: GNOME's "Media Controls" (media-controller@naimur,
+      https://github.com/naimur900/media-controller-gnome): song in the panel, card on click.
+      New module `modules/media/`, in the right section before sound (it can grow left without
+      moving the other modules). Hidden when no player is running.
+      Bar: left click → card, middle click → play/pause, right click → raise the player's window.
+      Look:
+      ```
+      bar:   ♪ Song title – Artist   ⏮ ⏯ ⏭
+      card:  ┌───────┐  Song title
+             │  art  │  Artist
+             └───────┘  Album
+             1:47 ━━━━━●━━━━━━━━━ -2:13
+                    ⏮    ⏯    ⏭
+      ```
+      - data: MPRIS on the SESSION bus, `GDBusProxy` (no new library). Name
+        `org.mpris.MediaPlayer2.playerctld`, path `/org/mpris/MediaPlayer2`, interface
+        `org.mpris.MediaPlayer2.Player`. playerctld (installed with playerctl, D-Bus starts it)
+        forwards to the last active player, so no player tracking of our own at first.
+      - event-driven, no timer: "g-properties-changed" → update. `Metadata` (a{sv}): `xesam:title`,
+        `xesam:artist` (a list), `xesam:album`, `mpris:artUrl`, `mpris:length` (µs); plus
+        `PlaybackStatus`, `CanGoNext`, `CanGoPrevious`, `CanSeek`. Any metadata key can be missing.
+      - one proxy for the whole app, every bar's widgets listen to it (section 1 pattern from the start).
+      - seen 2026-12-23 (chromium): next/previous/seek supported, art is a local `file://`,
+        no `Shuffle` or `LoopStatus` → hide those buttons when the property is missing.
+      - steps (each visible on its own):
+        - [ ] a. bar label: "title – artist", fixed max width with ellipsis, hidden with no player
+        - [ ] b. bar buttons: `Previous` / `PlayPause` / `Next`; play/pause icon from `PlaybackStatus`,
+              prev/next greyed out from `CanGo…`; middle click too
+        - [ ] c. card: `module_popover_new()` with title, artist, album + big buttons; right click → `Raise`
+              (on `org.mpris.MediaPlayer2`, not `.Player`)
+        - [ ] d. album art: load `mpris:artUrl` async → `GdkTexture` → `GtkPicture`. Can be `file://`
+              or `https://` (Spotify); placeholder icon when missing. Ignore a load that finishes
+              after the song has changed.
+        - [ ] e. seek bar: `GtkScale` + elapsed / remaining. `Position` sends no change signal and the
+              proxy's cached value goes stale → ask with `Properties.Get` once a second, only while the
+              card is open and playing. Drag → `SetPosition(mpris:trackid, µs)`; don't update mid-drag.
+        - [ ] f. player list: when more than one is running, pick which one to control (`ListNames`,
+              names starting `org.mpris.MediaPlayer2.`, minus playerctld itself)
+      - later: background colors from the album art, scrolling long titles, shuffle / loop,
+        scroll on the module = player volume (browsers need `sink-inputs`, see 6.3).
+      - skipped: lyrics, sound output list in the card (the sound popover has it).
 
 ## 7. Keyboard / vim keys for the whole bar (long term)
 Navigate the bar without the mouse: h/l between modules, Enter/Space = left click (popover),
@@ -247,3 +289,4 @@ CSS on file change (GFileMonitor) so the bar recolors live.
   uncommitted), added 2.4 (`add_workspace()`).
 - 2026-12-23 — 6.2 a–d done (d uncommitted). Starting 6.2 e (mute button). Added 6.2 g (organize
   sound code). Functionality first (6.2, 6.3), styling after.
+- 2026-12-23 — added 6.6: media controls (MPRIS), modeled on GNOME's media-controller@naimur. Not started.
