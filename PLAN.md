@@ -179,7 +179,7 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
             `set-source-volume`, `set-source-mute`. Make the row builder take sink/source.
       - [x] f2. tabs (decided 2026-12-23): Output | Input now, Apps added in 6.3. `GtkStack` +
             `GtkStackSwitcher`, tab names replace the headings. Do before g.
-      - [ ] g. organize sound code (added 2026-12-23): after f, before 6.3 adds more. No behavior change.
+      - [x] g. organize sound code (added 2026-12-23): after f, before 6.3 adds more. No behavior change.
             - split the file: `sound.c` keeps the bar part (label, scroll, wpctl poll, `setup_sound`);
               new `sound_popover.c/.h` gets the popover part, with one public function,
               `GtkWidget *sound_popover_new(GtkWidget *parent)`. Makefile already picks up new .c files.
