@@ -148,7 +148,7 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
                 (2026-12-22): online 1, 5 V, `current_now` 0, `AC/online` 0, BAT0 still Discharging.
                 So `current_now` = 0 → no V × A; show "weak charger, not charging" if Discharging.
               - seen 2026-12-22: 20 V × 3.25 A = 65 W deal, 38 W into the battery at 19 %.
-        - [ ] i. split into `battery_popover.c/.h` (added 2026-12-23), same pattern as sound. No behavior change.
+        - [x] i. split into `battery_popover.c/.h` (added 2026-12-23), same pattern as sound. No behavior change.
               - moves: chart, UPower history, header, range toggle. `setup_battery` keeps icon + label.
               - both files need `get_battery_capacity()` / `get_battery_status()`: keep them in battery.c,
                 drop `static`, declare them in battery.h.
@@ -186,14 +186,12 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
             - done early, 2026-12-23: `Sink` struct (JSON → Sink → widgets), `run_pactl()` helper,
               one function per widget (`radio_new`, `mute_button_new`, `slider_new`).
             - order each file by call flow, helpers above the functions that use them.
-      - [ ] h. live updates (added 2026-12-23): volume keys / mute key don't show in an open popover,
-            because it only reads pactl on "show". Do after g, before 6.3 (apps need it too).
-            - keep `pactl subscribe` running while the popover is open; it prints a line per change
-              (`Event 'change' on sink #60`). On a sink/source line, fetch again.
-            - update the existing widgets, don't rebuild the rows: dragging a slider also causes events,
-              and a rebuild would destroy the slider mid-drag. `Sink` keeps pointers to its widgets.
-            - block our own handlers while setting values (`g_signal_handlers_block_by_func`), so an
-              update isn't sent back to pactl.
+      - [x] h. live updates (done 2026-12-23): `pactl subscribe` runs while the popover is open; a
+            sink/source 'change' event refetches that list and updates the row with that `index` in place.
+            - `updating` flag: setting widgets ourselves doesn't call pactl. `last_used`: ignore updates
+              to a row for 500 ms after the user touches it, so a drag doesn't jump back.
+            - not covered while open (reopening picks them up): default device changed elsewhere
+              ('change' on server), devices plugged in / removed ('new' / 'remove').
 - [ ] 6.3 Sound — Applications tab
       - [ ] a. add "Apps" as the third tab next to Output | Input (tabs themselves: 6.2 f2)
       - [ ] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider

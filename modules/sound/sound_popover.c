@@ -10,6 +10,15 @@ typedef struct {
   int volume;         // percent
   gboolean muted;
   gboolean is_default;
+  int index;          // pactl's number for it, ex: 60 in "Event 'change' on sink #60"
+
+  // this device's widgets, so we can update them later
+  GtkWidget *radio;
+  GtkWidget *mute_button;
+  GtkWidget *slider;
+
+  gboolean updating;  // TRUE while we set the widgets ourselves, so callbacks don't call pactl
+  gint64 last_used;   // when the user last moved the slider or clicked mute (microseconds)
 } Device;
 
 // device_volume reads the first channel's volume, ex: "volume": {"front-left": {"value_percent": "65%"}}
@@ -33,6 +42,7 @@ static Device *device_new(JsonObject *json, const char *type, const char *defaul
   device->volume     = device_volume(json);
   device->muted      = json_object_get_boolean_member(json, "mute");
   device->is_default = g_str_equal(device->name, default_name);
+  device->index      = json_object_get_int_member(json, "index");
   return device;
 }
 
@@ -62,6 +72,9 @@ static void on_default_toggled(GtkCheckButton *radio, gpointer user_data) {
 // slider moved: set that device's volume
 static void on_volume_changed(GtkRange *slider, gpointer user_data) {
   Device *device = user_data;
+  if (device->updating) return;
+  device->last_used = g_get_monotonic_time();
+
   char *percent = g_strdup_printf("%d%%", (int)gtk_range_get_value(slider));  // ex: "65%"
   char *command = g_strdup_printf("set-%s-volume", device->type);
   run_pactl(command, device->name, percent);
@@ -79,10 +92,13 @@ static const char *mute_icon(const char *type, gboolean muted) {
 static void on_mute_toggled(GtkToggleButton *button, gpointer user_data) {
   Device *device = user_data;
   gboolean muted = gtk_toggle_button_get_active(button);
+  gtk_button_set_icon_name(GTK_BUTTON(button), mute_icon(device->type, muted));
+  if (device->updating) return;
+  device->last_used = g_get_monotonic_time();
+
   char *command = g_strdup_printf("set-%s-mute", device->type);
   run_pactl(command, device->name, muted ? "1" : "0");
   g_free(command);
-  gtk_button_set_icon_name(GTK_BUTTON(button), mute_icon(device->type, muted));
 }
 
 static GtkWidget *radio_new(Device *device, GtkCheckButton **prev_radio) {
@@ -126,11 +142,48 @@ static GtkWidget *device_widget_new(Device *device, GtkCheckButton **prev_radio)
   gtk_box_append(GTK_BOX(item), radio_toggle_btn);
   gtk_box_append(GTK_BOX(item), volume_row);
 
+  device->radio       = radio_toggle_btn;
+  device->mute_button = mute_button;
+  device->slider      = slider;
+
   g_object_set_data_full(G_OBJECT(item), "device", device, device_free);  // item owns device: freed together
   return item;
 }
 
-// runs when pactl finishes: parse output and rebuild that list of devices
+// find the row with this index, NULL if there isn't one
+static Device *find_device(GtkWidget *list_box, int index) {
+  GtkWidget *item = gtk_widget_get_first_child(list_box);
+  while (item) {
+    Device *device = g_object_get_data(G_OBJECT(item), "device");
+    if (device->index == index) return device;
+    item = gtk_widget_get_next_sibling(item);
+  }
+  return NULL;
+}
+
+// show the device's new volume and mute in its existing widgets
+static void device_update(Device *device, JsonObject *json) {
+  // the user is using this row right now: don't pull the slider out from under them
+  gint64 since_used = g_get_monotonic_time() - device->last_used;
+  if (since_used < 500 * 1000) return;  // 500 ms
+
+  device->volume = device_volume(json);
+  device->muted  = json_object_get_boolean_member(json, "mute");
+
+  device->updating = TRUE;
+  gtk_range_set_value(GTK_RANGE(device->slider), device->volume);
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(device->mute_button), device->muted);
+  device->updating = FALSE;
+}
+
+// popover "show" -> clear rows from last time the popover opened
+static void clear_devices(GtkWidget *popover, gpointer list_box) {
+  GtkWidget *child;
+  while ((child = gtk_widget_get_first_child(list_box)))
+    gtk_box_remove(GTK_BOX(list_box), child);
+}
+
+// runs when pactl finishes: parse output, update the rows we have and add the ones we don't
 static void on_devices_done(GObject *src, GAsyncResult *res, gpointer list_box) {
   char *pactl_output = NULL;
   const char *type = g_object_get_data(G_OBJECT(list_box), "type");
@@ -138,11 +191,6 @@ static void on_devices_done(GObject *src, GAsyncResult *res, gpointer list_box) 
   //put pactl cmd output to "pactl_output"
   g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &pactl_output, NULL, NULL);
   if (!pactl_output) { g_object_unref(list_box); return; }
-
-  // clear rows from last time the popover opened
-  GtkWidget *child;
-  while ((child = gtk_widget_get_first_child(list_box)))
-    gtk_box_remove(GTK_BOX(list_box), child);
 
   // parse out default device name from first line. everything after is json device list
   char *json = strchr(pactl_output, '\n');
@@ -157,10 +205,20 @@ static void on_devices_done(GObject *src, GAsyncResult *res, gpointer list_box) 
   if (json_parser_load_from_data(parser, json, -1, NULL)) { // -1 -> data is null-terminated
     JsonArray *devices = json_node_get_array(json_parser_get_root(parser));
 
+    // for each device in pactl json output
     for (guint i = 0; i < json_array_get_length(devices); i++) {
       JsonObject *device_json = json_array_get_object_element(devices, i);
       const char *name = json_object_get_string_member(device_json, "name");
       if (g_str_has_suffix(name, ".monitor")) continue;  // records what an output plays, not a real mic
+
+      // already have a row for it: just update that
+      int index = json_object_get_int_member(device_json, "index");
+      Device *existing = find_device(list_box, index);
+      if (existing) {
+        device_update(existing, device_json);
+        prev_radio = GTK_CHECK_BUTTON(existing->radio);
+        continue;
+      }
 
       Device *device = device_new(device_json, type, default_name);
       GtkWidget *device_widget = device_widget_new(device, &prev_radio);
@@ -196,6 +254,54 @@ static GtkWidget *device_list_new(const char *type) {
   return list_box;
 }
 
+// runs once per line that pactl subscribe prints, ex: "Event 'change' on sink #60"
+static void on_sound_event(GObject *src, GAsyncResult *res, gpointer popover) {
+  GDataInputStream *lines = G_DATA_INPUT_STREAM(src);
+  char *line = g_data_input_stream_read_line_finish_utf8(lines, res, NULL, NULL);
+  if (!line) { g_object_unref(lines); g_object_unref(popover); return; }  // pactl was stopped, no more lines
+
+  // only care about changes to an output or input, ex: "Event 'change' on sink #225019"
+  char type[16];
+  int index;
+  int num_parsed = sscanf(line, "Event 'change' on %15s #%d", type, &index); //returns number of input items matched
+  gboolean is_device = num_parsed == 2 && (g_str_equal(type, "sink") || g_str_equal(type, "source"));
+
+  if (is_device) {
+    GtkWidget *list_box = g_object_get_data(G_OBJECT(popover), type);  // "sink" or "source"
+    fetch_devices(popover, list_box);
+  }
+  g_free(line);
+
+  // wait for the next line
+  g_data_input_stream_read_line_async(lines, G_PRIORITY_DEFAULT, NULL, on_sound_event, popover);
+}
+
+// popover "show" -> start pactl subscribe, it keeps running and prints a line per change
+static void start_watching(GtkWidget *popover, gpointer user_data) {
+  GSubprocess *proc = g_subprocess_new(
+      G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
+      "pactl", "subscribe", NULL);
+  if (!proc) return;
+
+  // popover keeps proc, so stop_watching can find it
+  g_object_set_data_full(G_OBJECT(popover), "watcher", proc, g_object_unref);
+
+  // wrap pactl's output so we can read it line by line
+  GInputStream *output = g_subprocess_get_stdout_pipe(proc);
+  GDataInputStream *lines = g_data_input_stream_new(output);
+  g_data_input_stream_read_line_async(lines, G_PRIORITY_DEFAULT, NULL, on_sound_event,
+      g_object_ref(popover));  // keep popover alive while we wait for lines
+}
+
+// popover "hide" -> stop pactl subscribe
+static void stop_watching(GtkWidget *popover, gpointer user_data) {
+  GSubprocess *proc = g_object_get_data(G_OBJECT(popover), "watcher");
+  if (!proc) return;
+
+  g_subprocess_force_exit(proc);
+  g_object_set_data(G_OBJECT(popover), "watcher", NULL);  // drops our reference
+}
+
 GtkWidget *sound_popover_new(GtkWidget *parent) {
   // Hanging popover on click - one tab per device list
   GtkWidget *output_list = device_list_new("sink");
@@ -215,10 +321,21 @@ GtkWidget *sound_popover_new(GtkWidget *parent) {
   gtk_box_append(GTK_BOX(popover_content), tab_buttons);
   gtk_box_append(GTK_BOX(popover_content), tab_pages);
 
-  // Create popover - on open: request both device lists
+  // Create popover 
+  // on open -> request both device lists
   GtkWidget *popover = module_popover_new(parent, popover_content);
+  g_signal_connect(popover, "show", G_CALLBACK(clear_devices), output_list);
+  g_signal_connect(popover, "show", G_CALLBACK(clear_devices), input_list);
   g_signal_connect(popover, "show", G_CALLBACK(fetch_devices), output_list);
   g_signal_connect(popover, "show", G_CALLBACK(fetch_devices), input_list);
+
+  // so on_sound_event can find the list for an event's type
+  g_object_set_data(G_OBJECT(popover), "sink", output_list);
+  g_object_set_data(G_OBJECT(popover), "source", input_list);
+
+  // while open -> watch for sound changes made outside the popover
+  g_signal_connect(popover, "show", G_CALLBACK(start_watching), NULL);
+  g_signal_connect(popover, "hide", G_CALLBACK(stop_watching), NULL);
 
   return popover;
 }
