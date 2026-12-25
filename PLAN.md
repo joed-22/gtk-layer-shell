@@ -193,10 +193,12 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
             - not covered while open (reopening picks them up): default device changed elsewhere
               ('change' on server), devices plugged in / removed ('new' / 'remove').
 - [ ] 6.3 Sound — Applications tab
-      - [ ] a. add "Apps" as the third tab next to Output | Input (tabs themselves: 6.2 f2)
-      - [ ] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider
+      - [x] a. add "Apps" as the third tab next to Output | Input (tabs themselves: 6.2 f2)
+      - [x] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider
             + mute (`set-sink-input-volume <index> <n>%`, `set-sink-input-mute <index> 0|1`).
             Empty state: "Nothing playing".
+      - [ ] b2. live list (added 2026-12-25): also handle 'new' / 'remove' events, so apps come and go while
+            open. Same code covers plugging in / removing a device; 'change' on server → `fetch_default()`.
       - [ ] c. output per app (if simple): `GtkDropDown` of sink descriptions, selected = the
             input's `sink` index → `pactl move-sink-input <index> <sink name>`
       - later: live updates via `pactl subscribe` (sliders follow outside changes, drops the
@@ -300,3 +302,5 @@ CSS on file change (GFileMonitor) so the bar recolors live.
 - 2026-12-23 — 6.2 a–d done (d uncommitted). Starting 6.2 e (mute button). Added 6.2 g (organize
   sound code). Functionality first (6.2, 6.3), styling after.
 - 2026-12-23 — added 6.6: media controls (MPRIS), modeled on GNOME's media-controller@naimur. Not started.
+- 2026-12-25 — 6.3 a, b done. Default device is its own request now (`fetch_default()`), `Device` struct
+  renamed to `Row` (output, microphone or app). Next: 6.3 b2.
