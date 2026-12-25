@@ -54,14 +54,63 @@ window.mon-dp-1 {
 
 .clock-popover > contents,
 .tray-popover > contents {
-    padding: 0.3em;
+    padding: 0.45em;
     background-color: #0a0a0a;
-    border: 1px solid alpha(@accent, 0.35);
-    border-radius: 8px;
+    border: 1px solid alpha(white, 0.08);
+    border-radius: 10px;
 }
 
 .clock-calendar {
     background-color: transparent;
+    border: none;
+}
+
+.clock-calendar > header {
+    border: none;
+    background: none;
+}
+
+.clock-calendar > header button {
+    min-height: 0;
+    min-width: 0;
+    padding: 0.2em;
+    border: none;
+    background: none;
+    box-shadow: none;
+    color: alpha(white, 0.6);
+}
+
+.clock-calendar > header button:hover {
+    color: @accent;
+}
+
+.clock-calendar > grid > label.day-name {
+    color: alpha(white, 0.4);
+    font-size: 0.8em;
+}
+
+/* each day is a small tile, days of other months have none */
+.clock-calendar > grid > label.day-number {
+    min-height: 0;
+    padding: 0.1em 0.3em;
+    margin: 1px;
+    border: none;
+    outline: none;
+    border-radius: 6px;
+    background-color: alpha(white, 0.05);
+}
+
+.clock-calendar > grid > label.other-month {
+    background: none;
+    color: alpha(white, 0.25);
+}
+
+.clock-calendar > grid > label.today,
+.clock-calendar > grid > label:selected {
+    background: none;
+    background-color: alpha(@accent, 0.25);
+    color: @accent;
+    box-shadow: none;
 }
 
 .workspace-btn {
@@ -226,7 +275,7 @@ window.mon-dp-1 {
 /* rate pill: same tint as the bar's trays, colored by charge state */
 .battery-header-rate {
     padding: 0.05em 0.6em;
-    border-radius: 999px;
+    border-radius: 6px;
     background-color: alpha(white, 0.06);
     color: alpha(white, 0.6);
     font-size: 0.85em;
@@ -247,11 +296,11 @@ window.mon-dp-1 {
     font-size: 0.85em;
 }
 
-/* range toggle: one small pill, active segment tinted like the active workspace */
+/* range toggle: one small tray, active segment tinted like the active workspace */
 .battery-range {
     background-color: alpha(white, 0.06);
-    border-radius: 999px;
-    padding: 1px;
+    border-radius: 8px;
+    padding: 2px;
 }
 
 .battery-range > button {
@@ -259,7 +308,7 @@ window.mon-dp-1 {
     min-width: 0;
     padding: 0.05em 0.55em;
     border: none;
-    border-radius: 999px;
+    border-radius: 6px;
     background: none;
     box-shadow: none;
     color: alpha(white, 0.6);
@@ -269,6 +318,163 @@ window.mon-dp-1 {
 .battery-range > button:checked {
     background-color: alpha(@accent, 0.2);
     color: @accent;
+}
+
+/* sound tabs: same tray as the battery range toggle, but full width */
+.sound-tabs {
+    background-color: alpha(white, 0.06);
+    border-radius: 8px;
+    padding: 2px;
+}
+
+.sound-tabs > button {
+    min-height: 0;
+    min-width: 0;
+    padding: 0.15em 0.55em;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    box-shadow: none;
+    color: alpha(white, 0.6);
+    font-size: 0.85em;
+}
+
+.sound-tabs > button:checked {
+    background-color: alpha(@accent, 0.2);
+    color: @accent;
+}
+
+.sound-row {
+    padding: 0.15em 0;
+}
+
+/* the device name is the radio button: no circle, the default one is bright */
+.sound-device {
+    min-height: 0;
+    padding: 0.35em 0.6em 0;
+    border-spacing: 0;
+    background: none;
+    color: alpha(white, 0.5);
+}
+
+.sound-device:hover {
+    color: alpha(white, 0.8);
+}
+
+.sound-device:checked {
+    color: white;
+}
+
+.sound-device > check,
+.sound-device > radio {
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    -gtk-icon-source: none;
+    -gtk-icon-size: 0;
+}
+
+.sound-device > label {
+    padding: 0;
+}
+
+.sound-app {
+    padding: 0.35em 0.6em 0;
+}
+
+/* each device/app is one tile: name = top half, slider row = bottom half */
+.sound-device,
+.sound-app {
+    background-color: alpha(white, 0.06);
+    border-radius: 8px 8px 0 0;
+}
+
+.sound-device ~ box,
+.sound-app ~ box {
+    background-color: alpha(white, 0.06);
+    border-radius: 0 0 8px 8px;
+    padding: 0 0.4em 0.15em;
+}
+
+/* the default device's tile is blue */
+.sound-device:checked,
+.sound-device:checked ~ box {
+    background-color: alpha(@accent, 0.16);
+}
+
+.sound-mute {
+    min-width: 0;
+    min-height: 0;
+    padding: 0.25em;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    box-shadow: none;
+    color: alpha(white, 0.8);
+    -gtk-icon-size: 14px;
+}
+
+.sound-mute:hover {
+    background-color: alpha(@accent, 0.15);
+}
+
+.sound-mute:checked {
+    color: alpha(white, 0.35);
+}
+
+.sound-slider {
+    min-height: 0;
+    padding: 0.4em 6px;
+}
+
+.sound-slider > trough {
+    min-height: 4px;
+    border: none;
+    box-shadow: none;
+    border-radius: 999px;
+    background: none;
+    background-color: alpha(white, 0.12);
+}
+
+.sound-slider > trough > highlight {
+    min-height: 4px;
+    border: none;
+    box-shadow: none;
+    border-radius: 999px;
+    background: none;
+    background-color: @accent;
+    margin: 0;
+}
+
+.sound-slider > trough > slider {
+    min-width: 12px;
+    min-height: 12px;
+    margin: -4px -6px;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    background-color: @accent;
+    box-shadow: none;
+}
+
+/* muted: grey out its slider */
+.sound-mute:checked ~ .sound-slider > trough > highlight,
+.sound-mute:checked ~ .sound-slider > trough > slider {
+    background-color: alpha(white, 0.35);
+}
+
+.sound-volume,
+.sound-empty {
+    color: alpha(white, 0.6);
+    font-size: 0.85em;
+}
+
+.sound-empty {
+    padding: 0.8em 0;
 }
 
 /* modules sit closer together in the tray */

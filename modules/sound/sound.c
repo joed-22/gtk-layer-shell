@@ -134,8 +134,10 @@ static void on_sound_released(GtkGestureClick *g, int n, double x, double y, gpo
 
 int setup_sound(GtkWidget *root_box) {
   GtkWidget *sound_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+  gtk_box_append(GTK_BOX(root_box), sound_box);
+  gtk_widget_add_css_class(sound_box, "box-module");
 
-  GtkWidget *popover = sound_popover_new(sound_box);
+  GtkWidget *popover = sound_popover_new(root_box);
 
   GtkGesture* click_gest = gtk_gesture_click_new();
   gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click_gest), 0);  // 0 = any button (l + r)
@@ -143,9 +145,6 @@ int setup_sound(GtkWidget *root_box) {
   g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), sound_box);
   g_signal_connect(click_gest, "released", G_CALLBACK(on_sound_released),   popover);
   gtk_widget_add_controller(sound_box, GTK_EVENT_CONTROLLER(click_gest));
-
-  gtk_box_append(GTK_BOX(root_box), sound_box);
-  gtk_widget_add_css_class(sound_box, "box-module");
 
   GtkEventController *scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
   g_signal_connect(scroll, "scroll", G_CALLBACK(sound_scroll), NULL);

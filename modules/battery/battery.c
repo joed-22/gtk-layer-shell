@@ -163,7 +163,7 @@ int setup_battery(GtkWidget *root_box) {
   gtk_widget_add_css_class(battery_label, "battery-label");
   gtk_box_append(GTK_BOX(box_battery), battery_label);
 
-  GtkWidget *popover = battery_popover_new(box_battery);
+  GtkWidget *popover = battery_popover_new(root_box);
 
   GtkGesture *click_gest = gtk_gesture_click_new();
   gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click_gest), 0);  // 0 = any button

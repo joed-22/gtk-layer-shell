@@ -46,14 +46,16 @@ static inline void on_module_released(GtkGestureClick *g, int n, double x, doubl
   gtk_widget_remove_css_class(GTK_WIDGET(widget), "module-pressed");
 }
 
-// create popover hanging under a module widget - meant for tray icons
-static inline GtkWidget *module_popover_new(GtkWidget *box, GtkWidget *child) {
+// create popover for a tray icon. It hangs from the whole section, so every popover opens in the same corner
+static inline GtkWidget *module_popover_new(GtkWidget *section, GtkWidget *child) {
   GtkWidget *popover = gtk_popover_new();
 
   gtk_popover_set_child(GTK_POPOVER(popover), child);
   gtk_popover_set_has_arrow(GTK_POPOVER(popover), FALSE);
   gtk_widget_add_css_class(popover, "tray-popover");
-  gtk_widget_set_parent(popover, box);
+  gtk_widget_set_halign(popover, GTK_ALIGN_END);  // line up right edges with the section, so it grows left
+  gtk_popover_set_offset(GTK_POPOVER(popover), 2, 4);  // px right, px down: past the section's margins, to the screen edge and under the bar
+  gtk_widget_set_parent(popover, section);
 
   return popover;
 }

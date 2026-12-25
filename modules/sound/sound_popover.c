@@ -15,6 +15,7 @@ typedef struct {
   GtkWidget *radio;
   GtkWidget *mute_button;
   GtkWidget *slider;
+  GtkWidget *volume_label;
 
   gboolean updating;  // TRUE while we set the widgets ourselves, so callbacks don't call pactl
   gint64 last_used;   // when the user last moved the slider or clicked mute (microseconds)
@@ -83,13 +84,22 @@ static void on_default_toggled(GtkCheckButton *radio, gpointer user_data) {
   g_free(command);
 }
 
+// the number at the end of a slider, ex: "65"
+static void set_volume_label(GtkWidget *label, int volume) {
+  char *text = g_strdup_printf("%d", volume);
+  gtk_label_set_text(GTK_LABEL(label), text);
+  g_free(text);
+}
+
 // slider moved: set that row's volume
 static void on_volume_changed(GtkRange *slider, gpointer user_data) {
   Row *row = user_data;
+  int volume = (int)gtk_range_get_value(slider);
+  set_volume_label(row->volume_label, volume);
   if (row->updating) return;
   row->last_used = g_get_monotonic_time();
 
-  char *percent = g_strdup_printf("%d%%", (int)gtk_range_get_value(slider));  // ex: "65%"
+  char *percent = g_strdup_printf("%d%%", volume);  // ex: "65%"
   char *command = g_strdup_printf("set-%s-volume", row->type);
   run_pactl(command, row->name, percent);
   g_free(command);
@@ -115,11 +125,24 @@ static void on_mute_toggled(GtkToggleButton *button, gpointer user_data) {
   g_free(command);
 }
 
+// device or app name, long ones are cut off with "..."
+static GtkWidget *name_label_new(const char *name) {
+  GtkWidget *label = gtk_label_new(name);
+  gtk_label_set_xalign(GTK_LABEL(label), 0);
+  gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+  gtk_label_set_max_width_chars(GTK_LABEL(label), 1);  // don't widen the popover for a long name...
+  gtk_widget_set_hexpand(label, TRUE);                 // ...just fill the row
+  return label;
+}
+
 static GtkWidget *radio_new(Row *row, GtkCheckButton **prev_radio) {
-  GtkWidget *radio = gtk_check_button_new_with_label(row->desc);
+  GtkWidget *name_label = name_label_new(row->desc);
+  GtkWidget *radio = gtk_check_button_new();
+  gtk_check_button_set_child(GTK_CHECK_BUTTON(radio), name_label);
+  gtk_widget_add_css_class(radio, "sound-device");
 
   // join the radio button group of the prev list item
-  gtk_check_button_set_group(GTK_CHECK_BUTTON(radio), *prev_radio); // NULL for the first row - no group yet
+  gtk_check_button_set_group(GTK_CHECK_BUTTON(radio), *prev_radio);
   *prev_radio = GTK_CHECK_BUTTON(radio);
 
   g_signal_connect(radio, "toggled", G_CALLBACK(on_default_toggled), row);
@@ -128,6 +151,7 @@ static GtkWidget *radio_new(Row *row, GtkCheckButton **prev_radio) {
 
 static GtkWidget *mute_button_new(Row *row) {
   GtkWidget *button = gtk_toggle_button_new();  // pressed in = muted
+  gtk_widget_add_css_class(button, "sound-mute");
   gtk_button_set_icon_name(GTK_BUTTON(button), mute_icon(row->type, row->muted));
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), row->muted);
   g_signal_connect(button, "toggled", G_CALLBACK(on_mute_toggled), row);
@@ -136,10 +160,20 @@ static GtkWidget *mute_button_new(Row *row) {
 
 static GtkWidget *slider_new(Row *row) {
   GtkWidget *slider = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
+  gtk_widget_add_css_class(slider, "sound-slider");
   gtk_range_set_value(GTK_RANGE(slider), row->volume);
   gtk_widget_set_hexpand(slider, TRUE);  // take all the width the mute button doesnt use
   g_signal_connect(slider, "value-changed", G_CALLBACK(on_volume_changed), row);
   return slider;
+}
+
+static GtkWidget *volume_label_new(Row *row) {
+  GtkWidget *label = gtk_label_new("");
+  gtk_widget_add_css_class(label, "sound-volume");
+  gtk_label_set_width_chars(GTK_LABEL(label), 3);  // room for "100", so the slider keeps its size
+  gtk_label_set_xalign(GTK_LABEL(label), 1);       // right-align
+  set_volume_label(label, row->volume);
+  return label;
 }
 
 // one list item: radio on top, mute button + slider under it
@@ -147,15 +181,18 @@ static GtkWidget *row_widget_new(Row *row, GtkCheckButton **prev_radio) {
   GtkWidget *volume_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
   GtkWidget *mute_button = mute_button_new(row);
   GtkWidget *slider = slider_new(row);
+  GtkWidget *volume_label = volume_label_new(row);
   gtk_box_append(GTK_BOX(volume_row), mute_button);
   gtk_box_append(GTK_BOX(volume_row), slider);
+  gtk_box_append(GTK_BOX(volume_row), volume_label);
 
-  GtkWidget *item = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  GtkWidget *item = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_widget_add_css_class(item, "sound-row");
 
   // Add title for apps, radio button for dev lists
   if (g_str_equal(row->type, "sink-input")) {
-    GtkWidget *title = gtk_label_new(row->desc);
-    gtk_label_set_xalign(GTK_LABEL(title), 0);
+    GtkWidget *title = name_label_new(row->desc);
+    gtk_widget_add_css_class(title, "sound-app");
     gtk_box_append(GTK_BOX(item), title);
   } else {
     GtkWidget *radio = radio_new(row, prev_radio);
@@ -165,8 +202,9 @@ static GtkWidget *row_widget_new(Row *row, GtkCheckButton **prev_radio) {
 
   gtk_box_append(GTK_BOX(item), volume_row);
 
-  row->mute_button = mute_button;
-  row->slider      = slider;
+  row->mute_button  = mute_button;
+  row->slider       = slider;
+  row->volume_label = volume_label;
 
   g_object_set_data_full(G_OBJECT(item), "row", row, row_free);  // item owns row: freed together
   return item;
@@ -265,6 +303,23 @@ static void remove_unseen_rows(GtkWidget *list_box) {
   }
 }
 
+// TRUE if nothing is plugged into the device's active port, ex: the headphone jack's mic
+static gboolean is_unplugged(JsonObject *device_json) {
+  const char *active_port = json_object_get_string_member_with_default(device_json, "active_port", NULL);
+  if (!active_port) return FALSE;  // no ports, ex: some virtual devices
+
+  JsonArray *ports = json_object_get_array_member(device_json, "ports");
+  for (guint i = 0; i < json_array_get_length(ports); i++) {
+    JsonObject *port = json_array_get_object_element(ports, i);
+    const char *port_name    = json_object_get_string_member(port, "name");
+    const char *availability = json_object_get_string_member(port, "availability");
+
+    // built-in speaker and mic say "availability unknown", so only hide on a clear "not available"
+    if (g_str_equal(port_name, active_port)) return g_str_equal(availability, "not available");
+  }
+  return FALSE;
+}
+
 // runs when pactl finishes: make the rows match its output (update, add and remove)
 static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
   char *pactl_output = NULL;
@@ -275,7 +330,7 @@ static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
   g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &pactl_output, NULL, NULL);
   if (!pactl_output) { g_object_unref(list_box); return; }
 
-  GtkCheckButton *prev_radio = NULL;  // keep a ptr to previous list item, so we can join as radio group later
+  GtkCheckButton *prev_radio = g_object_get_data(G_OBJECT(list_box), "first_radio");  // each new radio joins the previous one's group
 
   // parse pactl devices json output:
   JsonParser *parser = json_parser_new();
@@ -289,6 +344,7 @@ static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
       JsonObject *row_json = json_array_get_object_element(rows_json, i);
       const char *name = json_object_get_string_member_with_default(row_json, "name", ""); // app list has no name field
       if (g_str_has_suffix(name, ".monitor")) continue;  // records what an output plays, not a real mic
+      if (!is_app_list && is_unplugged(row_json)) continue;
 
       // if we already have a row for it, just update that
       int index = json_object_get_int_member(row_json, "index");
@@ -325,6 +381,7 @@ static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
   gboolean is_empty = gtk_widget_get_first_child(list_box) == NULL;
   if (is_app_list && is_empty) {
     GtkWidget *empty_label = gtk_label_new("Nothing playing");
+    gtk_widget_add_css_class(empty_label, "sound-empty");
     gtk_box_append(GTK_BOX(list_box), empty_label);
   }
 
@@ -355,6 +412,11 @@ static void fetch_rows(GtkWidget *popover, gpointer list_box) {
 static GtkWidget *row_list_new(const char *type) {
   GtkWidget *list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
   g_object_set_data(G_OBJECT(list_box), "type", (gpointer)type);
+
+  // hidden radio that starts the list's group. Without it, a single device has no group and a click would untick it
+  GtkWidget *first_radio = gtk_check_button_new();
+  g_object_ref_sink(first_radio);
+  g_object_set_data_full(G_OBJECT(list_box), "first_radio", first_radio, g_object_unref);
   return list_box;
 }
 
@@ -368,12 +430,12 @@ static void on_sound_event(GObject *src, GAsyncResult *res, gpointer popover) {
   char type[16];
   int num_parsed = sscanf(line, "Event %*s on %15s", type); //returns number of input items matched
 
-  if (num_parsed == 1 && g_str_equal(type, "server")) {
-    // default device changed
+  if (num_parsed == 1 && (g_str_equal(type, "server") || g_str_equal(type, "card"))) {
+    // server: default device changed. card: something was plugged in or out
     GtkWidget *output_list = g_object_get_data(G_OBJECT(popover), "sink");
     GtkWidget *input_list  = g_object_get_data(G_OBJECT(popover), "source");
-    fetch_default(output_list);
-    fetch_default(input_list);
+    fetch_rows(popover, output_list);  // also fetches the default
+    fetch_rows(popover, input_list);
   } else if (num_parsed == 1) {
     GtkWidget *list_box = g_object_get_data(G_OBJECT(popover), type);  // NULL for types without a list, ex: "client"
     if (list_box) fetch_rows(popover, list_box);
@@ -425,9 +487,11 @@ GtkWidget *sound_popover_new(GtkWidget *parent) {
 
   // row of tab buttons, one per page
   GtkWidget *tab_buttons = gtk_stack_switcher_new();
+  gtk_widget_add_css_class(tab_buttons, "sound-tabs");
   gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(tab_buttons), GTK_STACK(tab_pages));
 
   GtkWidget *popover_content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  gtk_widget_set_size_request(popover_content, 320, -1);  // fixed width, so it doesn't grow when the rows arrive
   gtk_box_append(GTK_BOX(popover_content), tab_buttons);
   gtk_box_append(GTK_BOX(popover_content), tab_pages);
 

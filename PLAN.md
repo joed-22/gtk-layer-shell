@@ -197,9 +197,11 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
       - [x] b. list: `pactl -f json list sink-inputs` → `properties["application.name"]` + slider
             + mute (`set-sink-input-volume <index> <n>%`, `set-sink-input-mute <index> 0|1`).
             Empty state: "Nothing playing".
-      - [ ] b2. live list (added 2026-12-25): also handle 'new' / 'remove' events, so apps come and go while
+      - [x] b2. live list (done 2026-12-25): also handle 'new' / 'remove' events, so apps come and go while
             open. Same code covers plugging in / removing a device; 'change' on server → `fetch_default()`.
-      - [ ] c. output per app (if simple): `GtkDropDown` of sink descriptions, selected = the
+      - [ ] d. styling (added 2026-12-25, needs a look in the real bar): fixed width, tabs as a pill, default
+            device = bright name instead of a radio circle, volume number. CSS: `.sound-*` in segmented.css.
+      - [ ] c. (parked 2026-12-25) output per app (if simple): `GtkDropDown` of sink descriptions, selected = the
             input's `sink` index → `pactl move-sink-input <index> <sink name>`
       - later: live updates via `pactl subscribe` (sliders follow outside changes, drops the
         250 ms bar poll); bar icon shows muted/low/high.

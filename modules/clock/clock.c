@@ -29,6 +29,7 @@ int setup_clock(GtkWidget *root_box) {
   GtkWidget *popover = gtk_popover_new();
   gtk_popover_set_child(GTK_POPOVER(popover), calendar);
   gtk_popover_set_has_arrow(GTK_POPOVER(popover), FALSE);
+  gtk_popover_set_offset(GTK_POPOVER(popover), 0, 4);  // px right, px down: past the section's margin, to just under the bar
   gtk_widget_add_css_class(popover, "clock-popover");
   g_signal_connect(popover, "show", G_CALLBACK(on_calendar_shown), calendar);
 
