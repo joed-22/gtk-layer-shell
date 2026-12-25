@@ -18,6 +18,7 @@ typedef struct {
 
   gboolean updating;  // TRUE while we set the widgets ourselves, so callbacks don't call pactl
   gint64 last_used;   // when the user last moved the slider or clicked mute (microseconds)
+  gboolean in_list;   // was it in the latest pactl output? if not, the row gets removed
 } Row;
 
 // row_volume reads the first channel's volume, ex: "volume": {"front-left": {"value_percent": "65%"}}
@@ -242,7 +243,29 @@ static void fetch_default(GtkWidget *list_box) {
   g_object_unref(proc);
 }
 
-// runs when pactl finishes: parse output, update the rows we have and add the ones we don't
+// before reading new pactl output: mark every row as not seen yet
+static void mark_rows_unseen(GtkWidget *list_box) {
+  GtkWidget *item = gtk_widget_get_first_child(list_box);
+  while (item) {
+    Row *row = g_object_get_data(G_OBJECT(item), "row");
+    if (row) row->in_list = FALSE;
+    item = gtk_widget_get_next_sibling(item);
+  }
+}
+
+// after reading it: remove rows pactl didn't list, ex: an app that stopped
+static void remove_unseen_rows(GtkWidget *list_box) {
+  GtkWidget *item = gtk_widget_get_first_child(list_box);
+  while (item) {
+    GtkWidget *next = gtk_widget_get_next_sibling(item);  // get it now, item may be gone below
+    Row *row = g_object_get_data(G_OBJECT(item), "row");
+    gboolean is_seen = row && row->in_list;               // "Nothing playing" label has no row, so it goes too
+    if (!is_seen) gtk_box_remove(GTK_BOX(list_box), item);
+    item = next;
+  }
+}
+
+// runs when pactl finishes: make the rows match its output (update, add and remove)
 static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
   char *pactl_output = NULL;
   const char *type = g_object_get_data(G_OBJECT(list_box), "type");
@@ -259,6 +282,8 @@ static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
   if (json_parser_load_from_data(parser, pactl_output, -1, NULL)) { // -1 -> data is null-terminated
     JsonArray *rows_json = json_node_get_array(json_parser_get_root(parser));
 
+    mark_rows_unseen(list_box);
+
     // for each device in pactl json output
     for (guint i = 0; i < json_array_get_length(rows_json); i++) {
       JsonObject *row_json = json_array_get_object_element(rows_json, i);
@@ -269,6 +294,7 @@ static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
       int index = json_object_get_int_member(row_json, "index");
       Row *existing = find_row(list_box, index);
       if (existing) {
+        existing->in_list = TRUE;
         row_update(existing, row_json);
         prev_radio = GTK_CHECK_BUTTON(existing->radio);
         continue;
@@ -282,9 +308,12 @@ static void on_rows_done(GObject *src, GAsyncResult *res, gpointer list_box) {
       else {
         row = device_new(row_json, type);
       }
+      row->in_list = TRUE;
       GtkWidget *row_widget = row_widget_new(row, &prev_radio);
       gtk_box_append(GTK_BOX(list_box), row_widget);
     }
+
+    remove_unseen_rows(list_box);
   }
 
   // rows exist now, so mark the default one
@@ -335,15 +364,19 @@ static void on_sound_event(GObject *src, GAsyncResult *res, gpointer popover) {
   char *line = g_data_input_stream_read_line_finish_utf8(lines, res, NULL, NULL);
   if (!line) { g_object_unref(lines); g_object_unref(popover); return; }  // pactl was stopped, no more lines
 
-  // only care about changes to an output or input, ex: "Event 'change' on sink #225019"
+  // ex: "Event 'new' on sink-input #236160". %*s skips the action, we handle new/change/remove the same way
   char type[16];
-  int index;
-  int num_parsed = sscanf(line, "Event 'change' on %15s #%d", type, &index); //returns number of input items matched
-  gboolean is_device = num_parsed == 2 && (g_str_equal(type, "sink") || g_str_equal(type, "source"));
+  int num_parsed = sscanf(line, "Event %*s on %15s", type); //returns number of input items matched
 
-  if (is_device) {
-    GtkWidget *list_box = g_object_get_data(G_OBJECT(popover), type);  // "sink" or "source"
-    fetch_rows(popover, list_box);
+  if (num_parsed == 1 && g_str_equal(type, "server")) {
+    // default device changed
+    GtkWidget *output_list = g_object_get_data(G_OBJECT(popover), "sink");
+    GtkWidget *input_list  = g_object_get_data(G_OBJECT(popover), "source");
+    fetch_default(output_list);
+    fetch_default(input_list);
+  } else if (num_parsed == 1) {
+    GtkWidget *list_box = g_object_get_data(G_OBJECT(popover), type);  // NULL for types without a list, ex: "client"
+    if (list_box) fetch_rows(popover, list_box);
   }
   g_free(line);
 
@@ -412,6 +445,7 @@ GtkWidget *sound_popover_new(GtkWidget *parent) {
   // so on_sound_event can find the list for an event's type
   g_object_set_data(G_OBJECT(popover), "sink", output_list);
   g_object_set_data(G_OBJECT(popover), "source", input_list);
+  g_object_set_data(G_OBJECT(popover), "sink-input", app_list);
 
   // while open -> watch for sound changes made outside the popover
   g_signal_connect(popover, "show", G_CALLBACK(start_watching), NULL);
