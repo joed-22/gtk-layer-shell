@@ -199,20 +199,25 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
             Empty state: "Nothing playing".
       - [x] b2. live list (done 2026-12-25): also handle 'new' / 'remove' events, so apps come and go while
             open. Same code covers plugging in / removing a device; 'change' on server → `fetch_default()`.
-      - [ ] d. styling (added 2026-12-25, needs a look in the real bar): fixed width, tabs as a pill, default
-            device = bright name instead of a radio circle, volume number. CSS: `.sound-*` in segmented.css.
+      - [x] d. styling (done 2026-12-25): "tiles" look: fixed width, one tile per device/app, default device's
+            tile is blue (no radio circle), volume number. CSS: `.sound-*` in segmented.css.
       - [ ] c. (parked 2026-12-25) output per app (if simple): `GtkDropDown` of sink descriptions, selected = the
             input's `sink` index → `pactl move-sink-input <index> <sink name>`
       - later: live updates via `pactl subscribe` (sliders follow outside changes, drops the
         250 ms bar poll); bar icon shows muted/low/high.
-- [ ] 6.4 Bluetooth — paired devices + connect, "add" = scan
-      - list: BlueZ on the system bus, `org.freedesktop.DBus.ObjectManager.GetManagedObjects`
-        on `org.bluez` → objects with `org.bluez.Device1`, `Paired = true`: `Alias`, `Connected`.
-      - row button: `Device1.Connect()` / `Disconnect()` (async; show "connecting…").
-      - add button: `org.bluez.Adapter1.StartDiscovery()` on `/org/bluez/hci0`; new devices
-        arrive via `InterfacesAdded`. `StopDiscovery()` when the popover closes.
-      - pairing a new device: blueman-applet is the agent, so `Device1.Pair()` may just work — try it.
-      - later: replace the 3 s `bluetoothctl` poll with `PropertiesChanged` signals.
+- [ ] 6.4 Bluetooth — paired devices + connect (steps added 2026-12-25; next up)
+      Left click → popover, right click → blueman-manager. Same file split and tile look as sound.
+      Data: BlueZ on the system D-Bus (`org.bluez`), through GDBus (part of GIO, no new library).
+      - [ ] a. click routing + `bluetooth_popover.c/.h` with a "Bluetooth" heading (no data yet)
+      - [ ] b. list paired devices: `org.freedesktop.DBus.ObjectManager.GetManagedObjects` → objects with
+            `org.bluez.Device1`, `Paired = true`: `Alias`, `Connected`. One tile each, connected = blue.
+      - [ ] c. click a tile: `Device1.Connect()` / `Disconnect()` (async; show "connecting…")
+      - [ ] d. live updates while open: `PropertiesChanged`, `InterfacesAdded` / `InterfacesRemoved`
+      - [ ] e. on/off switch: `Powered` on `org.bluez.Adapter1` (`/org/bluez/hci0`)
+      - [ ] f. (can wait, blueman does it) scan + pair: `Adapter1.StartDiscovery()`, new devices arrive via
+            `InterfacesAdded`; `StopDiscovery()` when the popover closes. blueman-applet is the pairing
+            agent, so `Device1.Pair()` may just work — try it.
+      - [ ] g. bar icon: replace the 3 s `bluetoothctl` poll with the signals from d (see 1.4)
 - [ ] 6.5 Wi-Fi — networks + scan
       - list: libnm, `nm_device_wifi_get_access_points()` → one row per SSID (strongest AP),
         strength icon, lock if secured, mark the active one; "known" = has a saved connection

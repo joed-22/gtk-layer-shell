@@ -55,16 +55,6 @@ static int change_volume(float change) {
   return 0;
 }
 
-gboolean sound_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble dy, gpointer data) {
-  if (dy > 0) {
-    change_volume(-0.05);
-  } else if (dy < 0) {
-    change_volume(0.05);
-  }
-
-  return GDK_EVENT_PROPAGATE;
-}
-
 static void on_wpctl_done(GObject *source, GAsyncResult *res, gpointer user_data) {
   GtkWidget *label = GTK_WIDGET(user_data);
 
@@ -145,10 +135,6 @@ int setup_sound(GtkWidget *root_box) {
   g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), sound_box);
   g_signal_connect(click_gest, "released", G_CALLBACK(on_sound_released),   popover);
   gtk_widget_add_controller(sound_box, GTK_EVENT_CONTROLLER(click_gest));
-
-  GtkEventController *scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
-  g_signal_connect(scroll, "scroll", G_CALLBACK(sound_scroll), NULL);
-  gtk_widget_add_controller(sound_box, scroll);
 
   GtkWidget *sound_icon = gtk_image_new_from_icon_name("audio-volume-high-symbolic");
   gtk_image_set_pixel_size(GTK_IMAGE(sound_icon), 14);

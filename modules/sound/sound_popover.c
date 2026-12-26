@@ -158,12 +158,32 @@ static GtkWidget *mute_button_new(Row *row) {
   return button;
 }
 
+// React to mouse scrolls. Will fire "value-changed", so on_volume_changed sets the volume
+static gboolean slider_scroll(GtkEventControllerScroll *controller, gdouble dx, gdouble dy, gpointer slider) {
+  double volume = gtk_range_get_value(GTK_RANGE(slider));
+
+  double change = scroll_sign(controller) * (2*dy - 2*dx);
+
+  gtk_range_set_value(GTK_RANGE(slider), volume + change);  // GTK keeps range within 0-100
+
+  return GDK_EVENT_STOP;  // handled, so the slider's built-in scrolling doesn't move it too
+}
+
 static GtkWidget *slider_new(Row *row) {
   GtkWidget *slider = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
   gtk_widget_add_css_class(slider, "sound-slider");
+
   gtk_range_set_value(GTK_RANGE(slider), row->volume);
+
   gtk_widget_set_hexpand(slider, TRUE);  // take all the width the mute button doesnt use
+
   g_signal_connect(slider, "value-changed", G_CALLBACK(on_volume_changed), row);
+
+  // GtkEventController *scroll = gtk_event_controller_scroll_new(
+  //     GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES | GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);  // discrete = whole steps, so a touchpad doesn't jump
+  // g_signal_connect(scroll, "scroll", G_CALLBACK(slider_scroll), slider);
+  // gtk_widget_add_controller(slider, scroll);
+
   return slider;
 }
 
@@ -186,28 +206,34 @@ static GtkWidget *row_widget_new(Row *row, GtkCheckButton **prev_radio) {
   gtk_box_append(GTK_BOX(volume_row), slider);
   gtk_box_append(GTK_BOX(volume_row), volume_label);
 
-  GtkWidget *item = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-  gtk_widget_add_css_class(item, "sound-row");
+  GtkWidget *sound_row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_widget_add_css_class(sound_row,  "sound-row");
 
   // Add title for apps, radio button for dev lists
   if (g_str_equal(row->type, "sink-input")) {
     GtkWidget *title = name_label_new(row->desc);
     gtk_widget_add_css_class(title, "sound-app");
-    gtk_box_append(GTK_BOX(item), title);
+    gtk_box_append(GTK_BOX(sound_row), title);
   } else {
     GtkWidget *radio = radio_new(row, prev_radio);
     row->radio = radio;
-    gtk_box_append(GTK_BOX(item), radio);
+    gtk_box_append(GTK_BOX(sound_row), radio);
   }
 
-  gtk_box_append(GTK_BOX(item), volume_row);
+  gtk_box_append(GTK_BOX(sound_row), volume_row);
 
   row->mute_button  = mute_button;
   row->slider       = slider;
   row->volume_label = volume_label;
 
-  g_object_set_data_full(G_OBJECT(item), "row", row, row_free);  // item owns row: freed together
-  return item;
+  GtkEventController *scroll = gtk_event_controller_scroll_new(
+      GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES | GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);  // discrete = whole steps, so a touchpad doesn't jump
+  gtk_event_controller_set_propagation_phase(scroll, GTK_PHASE_CAPTURE);
+  g_signal_connect(scroll, "scroll", G_CALLBACK(slider_scroll), slider);
+  gtk_widget_add_controller(sound_row, scroll);
+
+  g_object_set_data_full(G_OBJECT(sound_row), "row", row, row_free);  // item owns row: freed together
+  return sound_row;
 }
 
 // find the row with this index, NULL if there isn't one
