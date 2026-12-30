@@ -1,4 +1,5 @@
 #include "bluetooth.h"
+#include "bluetooth_popover.h"
 #include "glib.h"
 #include <stdio.h>
 #include "../../app.h"
@@ -48,22 +49,30 @@ gboolean update_bt(gpointer user_data){
   return G_SOURCE_CONTINUE;
 }
 
-void open_bt_manager(GtkButton* self, gpointer user_data) {
-  log_msg("Calling bluetooth manager!\n");
-  g_spawn_command_line_async("blueman-manager", NULL);
+static void on_bt_released(GtkGestureClick *g, int n, double x, double y, gpointer popover) {
+  switch (gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(g))) {
+    case GDK_BUTTON_PRIMARY:
+      gtk_popover_popup(GTK_POPOVER(popover));
+      break;
+    case GDK_BUTTON_SECONDARY:
+      g_spawn_command_line_async("blueman-manager", NULL);
+      break;
+  }
 }
 
 int setup_bt(GtkWidget *root_box){
   GtkWidget *bt_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
-
-  GtkGesture* click_gest = gtk_gesture_click_new();
-  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  bt_box);
-  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), bt_box);
-  g_signal_connect(click_gest, "released", G_CALLBACK(open_bt_manager),    NULL);
-  gtk_widget_add_controller(bt_box, GTK_EVENT_CONTROLLER(click_gest));
-
   gtk_box_append(GTK_BOX(root_box), bt_box);
   gtk_widget_add_css_class(bt_box, "box-module");
+
+  GtkWidget *popover = bluetooth_popover_new(root_box);
+
+  GtkGesture* click_gest = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click_gest), 0);  // 0 = any button (l + r)
+  g_signal_connect(click_gest, "pressed",  G_CALLBACK(on_module_pressed),  bt_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_module_released), bt_box);
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_bt_released),     popover);
+  gtk_widget_add_controller(bt_box, GTK_EVENT_CONTROLLER(click_gest));
 
   GtkWidget *bt_icon = gtk_image_new_from_icon_name("bluetooth-active-symbolic");
   gtk_image_set_pixel_size(GTK_IMAGE(bt_icon), 14);

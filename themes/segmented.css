@@ -477,6 +477,24 @@ window.mon-dp-1 {
     padding: 0.8em 0;
 }
 
+/* bluetooth: one tile per device, same look as sound. Connected = blue */
+.bt-device {
+    padding: 0.5em 0.6em;
+    border-radius: 8px;
+    background-color: alpha(white, 0.06);
+    color: alpha(white, 0.6);
+}
+
+.bt-device.connected {
+    background-color: alpha(@accent, 0.16);
+    color: white;
+}
+
+.bt-status {
+    color: @accent;
+    font-size: 0.85em;
+}
+
 /* modules sit closer together in the tray */
 .box-right .box-module {
     padding: 0 0.35em;
