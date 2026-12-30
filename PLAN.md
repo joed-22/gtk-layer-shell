@@ -211,8 +211,8 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
       - [x] a. click routing + `bluetooth_popover.c/.h` with a "Bluetooth" heading (no data yet)
       - [x] b. list paired devices: `org.freedesktop.DBus.ObjectManager.GetManagedObjects` → objects with
             `org.bluez.Device1`, `Paired = true`: `Alias`, `Connected`. One tile each, connected = blue.
-      - [ ] c. click a tile: `Device1.Connect()` / `Disconnect()` (async; show "connecting…")
-      - [ ] d. live updates while open: `PropertiesChanged`, `InterfacesAdded` / `InterfacesRemoved`
+      - [x] c. click a tile: `Device1.Connect()` / `Disconnect()` (async; show "connecting…")
+      - [x] d. live updates while open: `PropertiesChanged`, `InterfacesAdded` / `InterfacesRemoved`
       - [ ] e. on/off switch: `Powered` on `org.bluez.Adapter1` (`/org/bluez/hci0`)
       - [ ] f. (can wait, blueman does it) scan + pair: `Adapter1.StartDiscovery()`, new devices arrive via
             `InterfacesAdded`; `StopDiscovery()` when the popover closes. blueman-applet is the pairing

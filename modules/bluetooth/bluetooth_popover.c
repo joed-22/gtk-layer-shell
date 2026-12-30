@@ -7,10 +7,12 @@ typedef struct {
   char *name;         // ex: "MOMENTUM 4"
   gboolean connected;
   gboolean busy;      // TRUE while connecting or disconnecting, so extra clicks do nothing
+  const char *message;  // shown instead of "Connected", ex: "Connecting…" or "Not reachable". NULL = none
 
   // this device's widgets, so we can update them later
   GtkWidget *tile;
   GtkWidget *status_label;
+  GtkWidget *spinner;
 } Device;
 
 static gboolean get_bool(GDBusProxy *proxy, const char *property) {
@@ -47,8 +49,17 @@ static void device_free(gpointer data) {
 }
 
 // show the device's state on its tile: the text on the right, and blue when connected
-static void device_show(Device *device, const char *status) {
+static void device_show(Device *device) {
+  const char *status = "";
+  if (device->message) {
+    status = device->message;
+  } else if (device->connected) {
+    status = "Connected";
+  }
   gtk_label_set_text(GTK_LABEL(device->status_label), status);
+
+  gtk_spinner_set_spinning(GTK_SPINNER(device->spinner), device->busy);
+  gtk_widget_set_visible(device->spinner, device->busy);
 
   if (device->connected) {
     gtk_widget_add_css_class(device->tile, "connected");
@@ -57,22 +68,39 @@ static void device_show(Device *device, const char *status) {
   }
 }
 
+// read the newest state from BlueZ and show it
+static void device_update(Device *device) {
+  device->connected = get_bool(device->proxy, "Connected");
+  if (device->connected && !device->busy) device->message = NULL;  // an old "Not reachable" is no longer true
+  device_show(device);
+}
+
+// short reason for the tile, the full error goes to the log
+static const char *failure_text(GError *error) {
+  if (strstr(error->message, "InProgress"))     return "In progress...";  // BlueZ is busy with an earlier try
+  if (strstr(error->message, "NotReady"))       return "Bluetooth is off";
+  if (strstr(error->message, "timeout"))        return "Not reachable";
+  if (strstr(error->message, "abort-by-local")) return "Not reachable";  // BlueZ gave up waiting
+  return "Failed";
+}
+
 // runs when BlueZ is done connecting or disconnecting
 static void on_toggle_done(GObject *src, GAsyncResult *res, gpointer tile) {
   Device *device = g_object_get_data(G_OBJECT(tile), "device");
   GError *error = NULL;
   GVariant *reply = g_dbus_proxy_call_finish(G_DBUS_PROXY(src), res, &error);
+
   device->busy = FALSE;
+  device->message = NULL;
 
   if (reply) {
-    device->connected = !device->connected;
-    device_show(device, device->connected ? "Connected" : "");
     g_variant_unref(reply);
   } else {
     log_msg("Bluetooth: %s: %s\n", device->name, error->message);
-    device_show(device, "Failed");
+    device->message = failure_text(error);
     g_error_free(error);
   }
+  device_update(device);
   g_object_unref(tile);
 }
 
@@ -83,8 +111,8 @@ static void on_tile_released(GtkGestureClick *g, int n, double x, double y, gpoi
   device->busy = TRUE;
 
   const char *method = device->connected ? "Disconnect"     : "Connect";
-  const char *status = device->connected ? "Disconnecting…" : "Connecting…";
-  device_show(device, status);
+  device->message    = device->connected ? "Disconnecting…" : "Connecting…";
+  device_show(device);
 
   g_dbus_proxy_call(device->proxy, method,
       NULL, G_DBUS_CALL_FLAGS_NONE,     // no arguments, no special flags
@@ -102,10 +130,14 @@ static GtkWidget *device_tile_new(Device *device) {
   GtkWidget *status_label = gtk_label_new("");
   gtk_widget_add_css_class(status_label, "bt-status");
 
+  GtkWidget *spinner = gtk_spinner_new();  // only visible while connecting or disconnecting
+  gtk_widget_add_css_class(spinner, "bt-spinner");
+
   GtkWidget *tile = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   gtk_widget_add_css_class(tile, "bt-device");
   gtk_box_append(GTK_BOX(tile), name_label);
   gtk_box_append(GTK_BOX(tile), status_label);
+  gtk_box_append(GTK_BOX(tile), spinner);
 
   GtkGesture *click_gest = gtk_gesture_click_new();
   g_signal_connect(click_gest, "released", G_CALLBACK(on_tile_released), tile);
@@ -113,7 +145,8 @@ static GtkWidget *device_tile_new(Device *device) {
 
   device->tile         = tile;
   device->status_label = status_label;
-  device_show(device, device->connected ? "Connected" : "");
+  device->spinner      = spinner;
+  device_show(device);
 
   g_object_set_data_full(G_OBJECT(tile), "device", device, device_free);  // tile owns device: freed together
   return tile;
@@ -145,27 +178,68 @@ static GList *get_paired_devices(GDBusObjectManager *bluez) {
   return g_list_sort(devices, compare_names);
 }
 
-// make the tiles match what BlueZ has right now
-static void fill_devices(GtkWidget *device_list) {
+// find the tile for this BlueZ device, NULL if there isn't one
+static GtkWidget *find_tile(GtkWidget *device_list, GDBusProxy *proxy) {
+  GtkWidget *tile = gtk_widget_get_first_child(device_list);
+  while (tile) {
+    Device *device = g_object_get_data(G_OBJECT(tile), "device");
+    if (device->proxy == proxy) return tile;
+    tile = gtk_widget_get_next_sibling(tile);
+  }
+  return NULL;
+}
+
+// remove tiles for devices that aren't paired anymore
+static void remove_old_tiles(GtkWidget *device_list, GDBusObjectManager *bluez) {
+  GtkWidget *tile = gtk_widget_get_first_child(device_list);
+  while (tile) {
+    GtkWidget *next = gtk_widget_get_next_sibling(tile);  // get it now, tile may be gone below
+    Device *device = g_object_get_data(G_OBJECT(tile), "device");
+
+    const char *path = g_dbus_proxy_get_object_path(device->proxy);
+    GDBusInterface *current = g_dbus_object_manager_get_interface(bluez, path, "org.bluez.Device1");
+    gboolean is_known = current == G_DBUS_INTERFACE(device->proxy);  // different after BlueZ restarts
+    g_clear_object(&current);
+
+    if (!is_known || !get_bool(device->proxy, "Paired")) gtk_box_remove(GTK_BOX(device_list), tile);
+    tile = next;
+  }
+}
+
+// make the tiles match what BlueZ has right now (update, add and remove)
+static void update_devices(GtkWidget *device_list) {
   GDBusObjectManager *bluez = g_object_get_data(G_OBJECT(device_list), "bluez");
   if (!bluez) return;  // not connected to BlueZ yet
 
-  // clear tiles from last time
-  GtkWidget *child;
-  while ((child = gtk_widget_get_first_child(device_list)))
-    gtk_box_remove(GTK_BOX(device_list), child);
+  remove_old_tiles(device_list, bluez);
 
+  GtkWidget *prev_tile = NULL;  // new tiles go after this one, so the list stays sorted
   GList *devices = get_paired_devices(bluez);
   for (GList *item = devices; item; item = item->next) {
-    GtkWidget *tile = device_tile_new(item->data);
-    gtk_box_append(GTK_BOX(device_list), tile);
+    Device *device = item->data;
+    GtkWidget *tile = find_tile(device_list, device->proxy);
+
+    if (tile) {
+      device_update(g_object_get_data(G_OBJECT(tile), "device"));
+      device_free(device);  // the tile already has its own
+    } else {
+      tile = device_tile_new(device);
+      gtk_box_insert_child_after(GTK_BOX(device_list), tile, prev_tile);
+    }
+    prev_tile = tile;
   }
   g_list_free(devices);  // only the list, the tiles own the devices now
 }
 
-// popover "show" -> refresh the tiles
+// popover "show" -> forget failures from last time
 static void on_popover_shown(GtkWidget *popover, gpointer device_list) {
-  fill_devices(device_list);
+  GtkWidget *tile = gtk_widget_get_first_child(device_list);
+  while (tile) {
+    Device *device = g_object_get_data(G_OBJECT(tile), "device");
+    if (!device->busy) device->message = NULL;
+    device_show(device);
+    tile = gtk_widget_get_next_sibling(tile);
+  }
 }
 
 // runs once we're connected to BlueZ
@@ -176,7 +250,12 @@ static void on_bluez_ready(GObject *src, GAsyncResult *res, gpointer device_list
   if (bluez) {
     // Save bluez dbus manager to device_list widget
     g_object_set_data_full(G_OBJECT(device_list), "bluez", bluez, g_object_unref);
-    fill_devices(device_list);
+    update_devices(device_list);
+
+    // live updates. SWAPPED = device_list is passed first, so these can call update_devices directly
+    g_signal_connect_object(bluez, "interface-proxy-properties-changed", G_CALLBACK(update_devices), device_list, G_CONNECT_SWAPPED);
+    g_signal_connect_object(bluez, "object-added",   G_CALLBACK(update_devices), device_list, G_CONNECT_SWAPPED);
+    g_signal_connect_object(bluez, "object-removed", G_CALLBACK(update_devices), device_list, G_CONNECT_SWAPPED);
   } else {
     log_msg("Failed to connect to BlueZ: %s\n", error->message);
     g_error_free(error);
