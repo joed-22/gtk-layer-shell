@@ -208,8 +208,8 @@ else `static`. Small ones (clock, 46 lines) stay in one file.
 - [ ] 6.4 Bluetooth — paired devices + connect (steps added 2026-12-25; next up)
       Left click → popover, right click → blueman-manager. Same file split and tile look as sound.
       Data: BlueZ on the system D-Bus (`org.bluez`), through GDBus (part of GIO, no new library).
-      - [ ] a. click routing + `bluetooth_popover.c/.h` with a "Bluetooth" heading (no data yet)
-      - [ ] b. list paired devices: `org.freedesktop.DBus.ObjectManager.GetManagedObjects` → objects with
+      - [x] a. click routing + `bluetooth_popover.c/.h` with a "Bluetooth" heading (no data yet)
+      - [x] b. list paired devices: `org.freedesktop.DBus.ObjectManager.GetManagedObjects` → objects with
             `org.bluez.Device1`, `Paired = true`: `Alias`, `Connected`. One tile each, connected = blue.
       - [ ] c. click a tile: `Device1.Connect()` / `Disconnect()` (async; show "connecting…")
       - [ ] d. live updates while open: `PropertiesChanged`, `InterfacesAdded` / `InterfacesRemoved`

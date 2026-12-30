@@ -485,6 +485,10 @@ window.mon-dp-1 {
     color: alpha(white, 0.6);
 }
 
+.bt-device:hover {
+    background-color: alpha(white, 0.10);
+}
+
 .bt-device.connected {
     background-color: alpha(@accent, 0.16);
     color: white;

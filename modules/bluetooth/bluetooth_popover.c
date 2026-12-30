@@ -6,6 +6,11 @@ typedef struct {
   GDBusProxy *proxy;  // our handle to the device in BlueZ: read its properties, call its methods
   char *name;         // ex: "MOMENTUM 4"
   gboolean connected;
+  gboolean busy;      // TRUE while connecting or disconnecting, so extra clicks do nothing
+
+  // this device's widgets, so we can update them later
+  GtkWidget *tile;
+  GtkWidget *status_label;
 } Device;
 
 static gboolean get_bool(GDBusProxy *proxy, const char *property) {
@@ -41,21 +46,74 @@ static void device_free(gpointer data) {
   g_free(device);
 }
 
-// one list item: name on the left, "Connected" on the right
+// show the device's state on its tile: the text on the right, and blue when connected
+static void device_show(Device *device, const char *status) {
+  gtk_label_set_text(GTK_LABEL(device->status_label), status);
+
+  if (device->connected) {
+    gtk_widget_add_css_class(device->tile, "connected");
+  } else {
+    gtk_widget_remove_css_class(device->tile, "connected");
+  }
+}
+
+// runs when BlueZ is done connecting or disconnecting
+static void on_toggle_done(GObject *src, GAsyncResult *res, gpointer tile) {
+  Device *device = g_object_get_data(G_OBJECT(tile), "device");
+  GError *error = NULL;
+  GVariant *reply = g_dbus_proxy_call_finish(G_DBUS_PROXY(src), res, &error);
+  device->busy = FALSE;
+
+  if (reply) {
+    device->connected = !device->connected;
+    device_show(device, device->connected ? "Connected" : "");
+    g_variant_unref(reply);
+  } else {
+    log_msg("Bluetooth: %s: %s\n", device->name, error->message);
+    device_show(device, "Failed");
+    g_error_free(error);
+  }
+  g_object_unref(tile);
+}
+
+// click a tile -> connect, or disconnect if it's already connected
+static void on_tile_released(GtkGestureClick *g, int n, double x, double y, gpointer tile) {
+  Device *device = g_object_get_data(G_OBJECT(tile), "device");
+  if (device->busy) return;
+  device->busy = TRUE;
+
+  const char *method = device->connected ? "Disconnect"     : "Connect";
+  const char *status = device->connected ? "Disconnecting…" : "Connecting…";
+  device_show(device, status);
+
+  g_dbus_proxy_call(device->proxy, method,
+      NULL, G_DBUS_CALL_FLAGS_NONE,     // no arguments, no special flags
+      60 * 1000, NULL,                  // give up after 60 s, not cancellable
+      on_toggle_done, g_object_ref(tile));  // keep the tile alive until it's done
+}
+
+// one list item: name on the left, status on the right
 static GtkWidget *device_tile_new(Device *device) {
   GtkWidget *name_label = gtk_label_new(device->name);
   gtk_label_set_xalign(GTK_LABEL(name_label), 0);
   gtk_label_set_ellipsize(GTK_LABEL(name_label), PANGO_ELLIPSIZE_END);
   gtk_widget_set_hexpand(name_label, TRUE);  // push the status to the right edge
 
-  GtkWidget *status_label = gtk_label_new(device->connected ? "Connected" : "");
+  GtkWidget *status_label = gtk_label_new("");
   gtk_widget_add_css_class(status_label, "bt-status");
 
   GtkWidget *tile = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   gtk_widget_add_css_class(tile, "bt-device");
-  if (device->connected) gtk_widget_add_css_class(tile, "connected");
   gtk_box_append(GTK_BOX(tile), name_label);
   gtk_box_append(GTK_BOX(tile), status_label);
+
+  GtkGesture *click_gest = gtk_gesture_click_new();
+  g_signal_connect(click_gest, "released", G_CALLBACK(on_tile_released), tile);
+  gtk_widget_add_controller(tile, GTK_EVENT_CONTROLLER(click_gest));
+
+  device->tile         = tile;
+  device->status_label = status_label;
+  device_show(device, device->connected ? "Connected" : "");
 
   g_object_set_data_full(G_OBJECT(tile), "device", device, device_free);  // tile owns device: freed together
   return tile;
